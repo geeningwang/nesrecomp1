@@ -6,8 +6,8 @@
  * (desktop, web, STM32, the nrt_test harness) own allocation, ROM images, the frame buffer and diagnostics.
  *
  * Behaviour is bit-for-bit the behaviour verified against FCEUX 2.6.6 by nes1 (see doc/parity_spec.md in nes1,
- * observations O-1 .. O-43). Audio synthesis is not part of this milestone: the APU is modelled only as far
- * as the CPU can observe it (frame counter, length counters, DMC fetches and IRQs).
+ * observations O-1 .. O-45). The CPU-visible APU (frame counter, length counters, DMC fetches and IRQs) is part of
+ * that model; sound output is a separate, optional synthesiser (nrt_audio_*).
  */
 #ifndef NRT_H
 #define NRT_H
@@ -93,6 +93,14 @@ void nrt_run_frame(nrt_machine *m);
 /* Identity of a cart for generated code: FNV-1a 64 over prg_size, chr_size and mapper (u32 little endian each), then PRG, then CHR. */
 uint64_t nrt_rom_hash(const nrt_cart *cart);
 
+/* Audio. Synthesis is off until nrt_audio_enable(); it is an independent model of the five channels fed by the CPU's
+ * register writes, so it never changes what the game observes (parity with FCEUX is unaffected). Output is mono signed
+ * 16-bit at sample_rate (8000-96000 Hz); nrt_run_frame() produces about rate/60.0988 samples that the host drains with
+ * nrt_audio_read() (the ring holds 8192 samples; when the host falls behind, new samples are dropped). sample_rate 0 turns it off. */
+void     nrt_audio_enable(nrt_machine *m, uint32_t sample_rate);
+uint32_t nrt_audio_read(nrt_machine *m, int16_t *out, uint32_t n);
+uint32_t nrt_audio_available(const nrt_machine *m);
+
 /* Attach generated code. Returns 0, or a negative value if it was generated for another ROM or ABI (nothing is
  * attached then). Pass NULL to detach. */
 int nrt_attach_code(nrt_machine *m, const nrt_code_module *module);
@@ -121,6 +129,12 @@ const uint8_t *nrt_oam(const nrt_machine *m);               /* 0x100 bytes */
 void nrt_logical_nametables(const nrt_machine *m, uint8_t out[0x1000]);   /* $2000-$2FFF as the PPU addresses them */
 uint8_t nrt_cpu_peek(const nrt_machine *m, uint16_t addr);  /* side-effect free CPU-visible byte (RAM, WRAM, PRG; else 0) */
 void nrt_get_mapper_state(const nrt_machine *m, uint8_t out[16]);   /* mapper registers, for diagnostics only */
+
+/* Battery-backed work RAM. nrt_has_battery() reports the cart's flag; hosts store nrt_wram() (0x2000 bytes) in a file
+ * and hand it back with nrt_load_wram() after nrt_machine_init(). A power cycle clears the RAM exactly as the verified
+ * model does (parity spec O-41), so a host that wants the save to survive one reloads it afterwards. */
+int  nrt_has_battery(const nrt_machine *m);
+void nrt_load_wram(nrt_machine *m, const uint8_t *data, uint32_t size);   /* size <= 0x2000, the rest is left as it is */   /* mapper registers, for diagnostics only */
 
 #ifdef __cplusplus
 }

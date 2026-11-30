@@ -9,7 +9,10 @@ Status: M0 foundation tests pass on Windows; M1 deterministic replay and NESDUMP
 the portable runtime core (interpreter, mapper 0) matches FCEUX on the suite and nine NROM movies
 ([doc/runtime.md](doc/runtime.md)), and the first static recompiler (exact, one C function per instruction) produces
 linked native games that match FCEUX with 99.99998% generated execution ([doc/recompiler.md](doc/recompiler.md)).
-See [doc/plan.md](doc/plan.md).
+Mapper wave 1 (mappers 1, 2, 3, 7; 17 games in all) is verified the same way. The desktop player
+([doc/desktop.md](doc/desktop.md): SDL2, sound, gamepads, battery saves, Windows and Linux) and the WebAssembly player
+([doc/web.md](doc/web.md): canvas, AudioWorklet, Gamepad API, IndexedDB, a public demo ROM of our own) run those games and
+reproduce FCEUX's frames exactly. See [doc/plan.md](doc/plan.md).
 
 ```
 deps/disassembly   the 26 game disassemblies (git submodule)
@@ -48,6 +51,15 @@ cmake -S . -B build -DNES1_DIR=<nes1> -DNRT_GAMES=mappy && cmake --build build -
 ```
 `nrt_native` is the headless harness with the game's generated code and ROM image linked in; it takes the same
 command line as nes1/FCEUX. See [doc/recompiler.md](doc/recompiler.md).
+
+## Play it
+
+```
+cmake -S . -B build -DNRT_DESKTOP=ON -DNRT_GAMES="mappy" && cmake --build build --config Release
+build/platform/desktop/game_mappy          # or: nrt_play any.nes
+```
+Web: see [doc/web.md](doc/web.md). Both need generated code for commercial games, which is never committed; the web demo
+ROM `platform/web/demo/nrt_demo.nes` is ours and may be published.
 
 ## M1: normalize movie input
 

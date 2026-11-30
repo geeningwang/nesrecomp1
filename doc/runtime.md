@@ -25,8 +25,24 @@ CPU-visible APU. The opcode table and every instruction body in `nrt_cpu.cpp` ar
 nes1's `cpu.cpp`; only the memory-access macros differ (2 KB RAM + 8 KB work RAM + a read-only PRG view instead
 of a flat 64 KB array). No FCEUX code is part of the runtime. FCEUX is only the oracle the tests run.
 
-Not in the runtime yet: audio synthesis (the APU models only what the CPU can observe: frame counter, length
-counters, DMC fetches and IRQs), battery saves, mappers 4, 5 and 91.
+Not in the runtime yet: mappers 4, 5 and 91.
+
+## Audio, video helper, battery RAM
+
+- **Audio** (`runtime/src/nrt_audio.cpp`, API `nrt_audio_enable/read/available`): a separate model of the pulse x2,
+  triangle, noise and DMC channels with the NES nonlinear mixer, a 40 Hz high-pass, a 14 kHz low-pass and rate conversion
+  from the 1.789773 MHz CPU clock (box average), mono 16-bit at 8-96 kHz. It listens to the CPU's `$4000-$4017` writes
+  and never touches CPU-visible APU state, so enabling it cannot change what a game observes (off by default; the
+  parity harness never turns it on). The output is checked by measuring pitch (`tests/check_audio.py`), not by
+  comparing samples with FCEUX; the two channels' timers, envelopes, sweeps, length counters, linear counter and DMC are
+  written from the NESdev description. Not modelled in the synth: the DMC IRQ, the `$4017` write delay and the
+  triangle's ultrasonic pop (periods below 2 are held at mid level).
+- **Video** (`nrt_video.h`): `nrt_frame_to_argb` turns the palette-index frame into pixels with nes1's palette; colour
+  emphasis is approximated by dimming because the frame buffer keeps only two flag bits.
+- **Battery RAM**: `nrt_has_battery`, `nrt_wram`, `nrt_load_wram`. A power cycle clears the RAM exactly as the verified
+  model does, so front ends keep it themselves across a power cycle.
+
+Front ends: [desktop.md](desktop.md), [web.md](web.md).
 
 ## Mappers (`runtime/src/nrt_mapper.cpp`)
 
@@ -61,6 +77,7 @@ unchanged. Windows (MSVC, `/W4 /WX`) is the primary host.
 | Battle City misc, full 10,000 frames incl. its reset | identical |
 | Mapper wave 1, interpreter `nrt_test`: the same movie gate on 17 movies of the 8 mapper-1/2/3/7 games (Adventure Island, Little Mermaid, Indy Heat, Bugs Bunny, Dr. Mario, RoboCop 3, Zelda x4, ...) | identical (Solstice's walkthrough needs NewPPU and is not run) |
 | Mapper probes (`nes1/tool/make_mapper_probes.py`, 8 ROMs: bank select, MMC1 modes/serial/reset bit/RMW/WRAM, mirroring, bus-conflict candidates, soft reset and power cycle), 90 frames every scanline (`tools/run_probe_gate.py`) | identical |
+| Sound (`tests/check_audio.py`, 7 ROMs, measured from WAV files) | pitches exact to 0.1 Hz; silence and a muted channel give 0 |
 | API contract (`tests/rt_isolation_test.cpp`): repeat, interleaved machines, re-init, power cycle, bad carts/storage | passes |
 
 Portability (secondary, recorded separately): on the Linux VM the runtime builds warning-free with GCC 11, Clang and

@@ -38,6 +38,12 @@ C:\work\python\python.exe tools\build_rom.py --all --ca65 C:\work\nr\cc65\ca65.e
 (the repo is copied there with `tar`; the disassembly's `_misc` folders are not needed for the build).
 The outputs are copied back to the Mac for the Python analysis (`out/` is git-ignored).
 
+## SDL2 on the Windows VM
+
+Download `SDL2-devel-<version>-VC.zip` from libsdl.org (2.30.9 was used), unzip it, and configure with
+`-DNRT_DESKTOP=ON -DSDL2_DIR=<SDL2>/cmake`; copy `lib/x64/SDL2.dll` next to `game_*.exe` / `nrt_play.exe`. The VM has no
+interactive session, so run with `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy` (see `doc/desktop.md`).
+
 ## Linux VM
 
 Startup script (installs once, then touches `/var/lib/nesrecomp1-ready`):
@@ -46,8 +52,15 @@ Startup script (installs once, then touches `/var/lib/nesrecomp1-ready`):
 apt-get install -y build-essential cmake ninja-build python3 python3-pip git clang gcc-arm-none-eabi \
   libsdl2-dev xvfb unzip curl
 ```
-cc65 is not installed there: ROMs are rebuilt on the Windows VM and copied over. Emscripten (emsdk), Renode and
-Playwright are installed on top when their milestones start.
+cc65 is not installed there: ROMs are rebuilt on the Windows VM and copied over. Installed on top for M3/M4 (in the
+home directory, no root needed except `apt` and the browser libraries):
+
+```
+curl -sSL https://nodejs.org/dist/v20.18.0/node-v20.18.0-linux-x64.tar.xz | tar xJ -C ~/node --strip-components=1
+git clone --depth 1 https://github.com/emscripten-core/emsdk.git ~/emsdk && ~/emsdk/emsdk install 3.1.74 && ~/emsdk/emsdk activate 3.1.74
+cd tests/web && npm install && npx playwright install chromium && sudo env PATH=$PATH npx playwright install-deps chromium
+```
+Renode is installed when M7 starts. The VM's ssh address changes after every stop/start.
 
 Two things that cost time and are worth knowing:
 

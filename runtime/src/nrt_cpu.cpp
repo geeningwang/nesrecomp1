@@ -381,6 +381,7 @@ void Cpu::mem_write(uint16_t addr, uint8_t val)
 	if ((addr >= 0x4000 && addr <= 0x4013) || addr == 0x4015 || addr == 0x4017)   // APU registers
 	{
 		apu->write(addr, val);
+		if (synth && synth->on) synth->write(cycle, addr, val);
 		return;
 	}
 	// Joypad strobe: the report restarts on the 1 -> 0 edge of bit 0 (spec O-39)

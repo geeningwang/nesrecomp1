@@ -174,6 +174,61 @@ private:
     void y_increment();
 };
 
+// Audio synthesis (nrt_audio.cpp): an independent model of the five sound channels, driven by the CPU's writes to
+// $4000-$4017 and by the cycle count. It never touches CPU-visible APU state, so enabling it cannot change what a
+// game observes; the DMC reads PRG through the mapper windows without side effects.
+struct Synth {
+    static const uint32_t kRing = 8192;
+    static const uint32_t kCpuHz = 1789773;
+
+    struct Env { uint8_t start, divider, decay, period, vol_const, loop; };
+    struct Pulse {
+        Env e; uint8_t duty, seq, enabled; uint16_t timer, period; int32_t length;
+        uint8_t sw_en, sw_period, sw_neg, sw_shift, sw_reload, sw_div;
+    };
+    struct Tri { uint8_t enabled, control, reload_flag, reload, linear, seq; uint16_t timer, period; int32_t length; };
+    struct Noise { Env e; uint8_t enabled, mode; uint16_t timer, period, lfsr; int32_t length; };
+    struct Dmc {
+        uint8_t enabled, irq_en, loop, level, shift, bits, silence, has, buf;
+        uint16_t timer, rate;
+        uint32_t addr, start_addr, remaining, start_len;
+    };
+
+    bool     on;
+    uint32_t rate;
+    uint64_t last;               // CPU cycle up to which output has been produced
+    uint8_t  fc_mode;            // $4017 bit 7: 5-step
+    uint32_t fc_cycle;
+    uint8_t  odd;
+    Pulse    p[2];
+    Tri      tri;
+    Noise    noise;
+    Dmc      dmc;
+    uint32_t acc_n, resample;    // cycles accumulated for the current output sample / rate accumulator
+    uint32_t acc[5];
+    float    hp_x, hp_y, lp_y, hp_a, lp_a;
+    int16_t  ring[kRing];
+    uint32_t rd, wr;
+    const Mapper* map;
+
+    void init(const Mapper* mapper);
+    void enable(uint32_t sample_rate, const uint8_t regs[0x18], uint64_t now);
+    void disable() { on = false; }
+    void reset_channels();
+    void write(uint64_t cycle, uint16_t addr, uint8_t val);
+    void run_to(uint64_t cycle);
+    uint32_t read(int16_t* out, uint32_t n);
+    uint32_t available() const { return wr - rd; }
+
+private:
+    void step();
+    void clock_quarter();
+    void clock_half();
+    void emit();
+    void dmc_fill();
+    void write_reg(uint16_t addr, uint8_t val);
+};
+
 // The registers are the canonical C-compatible state (nrt_exec.h) shared with generated code.
 struct Cpu : nrt_cpu_regs {
     uint8_t  ram[0x800];
@@ -192,6 +247,7 @@ struct Cpu : nrt_cpu_regs {
 
     Ppu* ppu;
     Apu* apu;
+    Synth* synth;              // audio synthesis, or NULL
 
     void init(Mapper* mapper, Ppu* p, Apu* a);
     void reset();              // power-on reset
@@ -218,6 +274,7 @@ struct nrt_machine {
     nrt::Ppu  ppu;
     nrt::Apu  apu;
     nrt::Mapper map;
+    nrt::Synth synth;
     uint8_t   chr_ram[0x2000]; // CHR RAM of boards without CHR ROM
     nrt_hooks hooks;
     uint8_t*  frame;

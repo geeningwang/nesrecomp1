@@ -3,6 +3,7 @@ generated/
 out/
 build/
 *.nes
+!platform/web/demo/nrt_demo.nes
 *.o
 *.obj
 *.exe
@@ -14,3 +15,5 @@ __pycache__/
 .vscode/
 # test products
 tests/work/
+node_modules/
+package-lock.json

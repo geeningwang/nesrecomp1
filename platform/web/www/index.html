@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>nesrecomp1 web player</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { margin: 0; background: #111; color: #ddd; font-family: system-ui, sans-serif; text-align: center; }
+  #stage { position: relative; display: inline-block; margin-top: 12px; }
+  canvas { width: min(96vw, 768px); aspect-ratio: 256 / 240; image-rendering: pixelated; background: #000; display: block; }
+  #overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.6);
+             font-size: 1.3rem; cursor: pointer; }
+  #bar { margin: 10px; font-size: .9rem; }
+  button, input { font: inherit; }
+  small { color: #999; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="screen" width="256" height="240"></canvas>
+  <div id="overlay">Loading…</div>
+</div>
+<div id="bar">
+  <button id="reset">Reset (F1)</button>
+  <button id="power">Power cycle (F2)</button>
+  <button id="full">Fullscreen</button>
+  <label>Load a .nes file: <input id="file" type="file" accept=".nes"></label>
+</div>
+<small id="info"></small>
+<p><small>Arrows = D-pad, X = A, Z = B, Enter = Start, Right Shift = Select; a gamepad works too. Your ROM files stay in your browser.</small></p>
+<script type="module">
+import { NrtPlayer, parseReplay } from './nrt-web.js';
+
+const q = new URLSearchParams(location.search);
+const canvas = document.getElementById('screen');
+const overlay = document.getElementById('overlay');
+const info = document.getElementById('info');
+const player = new NrtPlayer(canvas);
+window.nrtPlayer = player;
+
+async function fetchRom(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  return new Uint8Array(await r.arrayBuffer());
+}
+
+async function boot() {
+  await player.init();
+  const embedded = q.get('game') === 'embedded';
+  await player.load(embedded ? null : await fetchRom(q.get('rom') || 'nrt_demo.nes'));
+  info.textContent = player.api.generated() ? 'running recompiled code' : 'running in the interpreter';
+  if (q.has('test')) {
+    // Deterministic driver for tests/web: no audio, no animation-frame loop.
+    window.nrtTest = {
+      parseReplay,
+      run: (count, replayText, hashAt) => player.runFrames(count, replayText ? parseReplay(replayText) : null, hashAt || []),
+      generated: () => player.api.generated(),
+    };
+    window.nrtReady = true;
+    overlay.remove();
+    return;
+  }
+  overlay.textContent = 'Click or press a key to start';
+  const go = async () => {
+    overlay.remove();
+    await player.startAudio();
+    player.run();
+  };
+  overlay.addEventListener('click', go, { once: true });
+  addEventListener('keydown', () => { if (document.getElementById('overlay')) go(); }, { once: true });
+}
+
+document.getElementById('reset').onclick = () => player.api.reset();
+document.getElementById('power').onclick = () => player.api.power();
+document.getElementById('full').onclick = () => canvas.requestFullscreen();
+document.getElementById('file').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    await player.load(new Uint8Array(await f.arrayBuffer()));
+    info.textContent = (player.api.generated() ? 'running recompiled code: ' : 'running in the interpreter: ') + f.name;
+  } catch (err) { info.textContent = String(err); }
+};
+addEventListener('pagehide', () => player.saveBattery());
+boot().catch((e) => { overlay.textContent = 'Error: ' + e.message; console.error(e); });
+</script>
+</body>
+</html>

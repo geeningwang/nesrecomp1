@@ -110,6 +110,8 @@ nrt_machine *nrt_machine_init(void *storage, size_t storage_size, const nrt_cart
     m->ppu.init(&m->map, frame, &m->cpu);
     m->map.ppu = &m->ppu;
     m->cpu.init(&m->map, &m->ppu, &m->apu);
+    m->synth.init(&m->map);
+    m->cpu.synth = &m->synth;
     return m;
 }
 
@@ -168,6 +170,7 @@ void nrt_soft_reset(nrt_machine *m)
     m->map.reset();
     m->ppu.reset_registers();
     m->apu.reset();
+    m->synth.reset_channels();
     m->kook = 0;
     m->ppudead = 2;
 }
@@ -178,12 +181,26 @@ void nrt_power_cycle(nrt_machine *m)
     m->cpu.power();
     m->ppu.power();
     m->apu.power();
+    m->synth.reset_channels();
     m->ppu_budget = 0;
     m->kook = 0;
     m->ppudead = 2;
 }
 
-void nrt_run_frame(nrt_machine *m) { m->run_frame(); }
+void nrt_run_frame(nrt_machine *m)
+{
+    m->run_frame();
+    m->synth.run_to(m->cpu.cycle);
+}
+
+void nrt_audio_enable(nrt_machine *m, uint32_t sample_rate)
+{
+    if (sample_rate == 0) m->synth.disable();
+    else m->synth.enable(sample_rate, m->apu.reg_shadow, m->cpu.cycle);
+}
+
+uint32_t nrt_audio_read(nrt_machine *m, int16_t *out, uint32_t n) { return m->synth.read(out, n); }
+uint32_t nrt_audio_available(const nrt_machine *m) { return m->synth.available(); }
 
 void nrt_debug_set_pc(nrt_machine *m, uint16_t pc)
 {
@@ -255,6 +272,12 @@ void nrt_get_mapper_state(const nrt_machine *m, uint8_t out[16])
 int nrt_current_scanline(const nrt_machine *m) { return m->cur_scanline; }
 const uint8_t *nrt_ram(const nrt_machine *m) { return m->cpu.ram; }
 const uint8_t *nrt_wram(const nrt_machine *m) { return m->cpu.wram; }
+int nrt_has_battery(const nrt_machine *m) { return m->map.battery != 0; }
+void nrt_load_wram(nrt_machine *m, const uint8_t *data, uint32_t size)
+{
+    if (size > sizeof(m->cpu.wram)) size = (uint32_t)sizeof(m->cpu.wram);
+    if (data && size) memcpy(m->cpu.wram, data, size);
+}
 const uint8_t *nrt_nametable_ram(const nrt_machine *m) { return m->ppu.nt; }
 const uint8_t *nrt_palette_ram(const nrt_machine *m) { return m->ppu.pal; }
 const uint8_t *nrt_oam(const nrt_machine *m) { return m->ppu.oam; }

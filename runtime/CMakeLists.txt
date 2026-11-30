@@ -1,6 +1,8 @@
 # The portable runtime core: C++17 inside, C API outside (runtime/include/nrt.h). No host dependencies.
 add_library(nrt STATIC
   src/nrt_apu.cpp
+  src/nrt_audio.cpp
+  src/nrt_video.cpp
   src/nrt_cpu.cpp
   src/nrt_ppu.cpp
   src/nrt_mapper.cpp

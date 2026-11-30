@@ -711,9 +711,13 @@ Exit: T3 and T4 for the nine NROM games (lockstep over their movie segments; cov
 * SDL2 layer, CMake targets `game_<name>`, audio mixer, pacing, gamepad/keyboard, fullscreen/scaling, save RAM files; Linux and Windows VM builds; Xvfb/dummy-driver smoke test.
 Exit: Mappy plays with sound on Windows and Linux; frame hashes in the running game equal the oracle's.
 
+Status: done and verified headless ([desktop.md](desktop.md)): SDL2 front end, audio synthesis, gamepads and keyboard, saves, `game_<slug>` and `nrt_play` targets, MSVC on Windows and GCC on Linux; frame digests equal FCEUX's through the SDL dummy drivers and under Xvfb; pitches of the synthesiser measured. Only a human at a display with speakers has not yet played.
+
 ### M4 Web
 * Emscripten target, HTML shell, AudioWorklet, Gamepad API, IndexedDB, Playwright test; a **homebrew/test-ROM demo page** as the public-safe artefact (section 12); commercial games' web builds stay private.
 Exit: Mappy in a browser (local), Playwright digest matches.
+
+Status: done ([web.md](web.md)): Emscripten build, page, AudioWorklet, Gamepad API, IndexedDB saves, our own demo ROM as the public page, Playwright digests equal FCEUX's for the demo and (private build) Mappy.
 
 ### M5 Mapper wave 1: CNROM, UxROM, AxROM, MMC1
 * Mappers 3, 2, 7, 1 with probe ROMs; per-physical-bank pages; `ram_code` for Zelda; battery save.
