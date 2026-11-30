@@ -15,6 +15,58 @@ struct Cpu;
 struct Ppu;
 struct Apu;
 
+// Cartridge board: bank windows and the register logic of mappers 0, 1, 2, 3 and 7. The CPU sees PRG through four
+// 8 KB windows, the PPU sees CHR through eight 1 KB windows, and the four logical nametables map onto the two
+// physical 1 KB pages of internal VRAM.
+struct Mapper {
+    uint8_t        id;
+    const uint8_t* prg;
+    uint32_t       prg_size;
+    const uint8_t* chr_rom;       // NULL for CHR RAM
+    uint32_t       chr_size;      // bytes of CHR ROM or RAM
+    uint8_t*       chr_ram;       // 8 KB inside the machine, used when chr_rom is NULL
+    uint8_t        header_vertical;
+    uint8_t        battery;
+    uint8_t        has_wram;      // $6000-$7FFF is RAM (otherwise open bus)
+    uint16_t       reg_lo;        // lowest CPU address that reaches write()
+    Ppu*           ppu;           // synchronised before CHR / mirroring changes (FCEUX FCEUPPU_LineUpdate)
+
+    uint32_t       prg_page[4];   // byte offset into prg of each 8 KB window, $8000 / $A000 / $C000 / $E000
+    uint32_t       chr_page[8];   // byte offset into the CHR data of each 1 KB window
+    uint8_t        nt_map[4];     // physical page of each logical nametable
+
+    uint8_t        reg[8];        // mapper registers (meaning depends on the board)
+    uint8_t        shift, count;  // MMC1 serial port
+    uint64_t       last_reset;    // CPU cycle of the last MMC1 reset-bit write
+
+    void init(const nrt_cart* cart, uint8_t* chr_ram_storage);
+    void power();
+    void reset();                 // the RESET button
+    void line_update();
+    bool wram_on() const { return has_wram && !(id == 1 && (reg[3] & 0x10)); }   // MMC1: PRG register bit 4 disables the RAM
+    void write(uint16_t addr, uint8_t val, uint64_t cycle);
+    uint8_t prg_byte(uint16_t addr) const { return prg[prg_page[(addr >> 13) & 3] + (addr & 0x1FFF)]; }
+    uint32_t prg_offset(uint16_t addr) const { return prg_page[(addr >> 13) & 3] + (addr & 0x1FFF); }
+    uint8_t chr_byte(uint16_t addr) const
+    {
+        const uint8_t* base = chr_rom ? chr_rom : chr_ram;
+        return base[chr_page[(addr >> 10) & 7] + (addr & 0x3FF)];
+    }
+    void chr_write(uint16_t addr, uint8_t val)
+    {
+        if (!chr_rom) chr_ram[chr_page[(addr >> 10) & 7] + (addr & 0x3FF)] = val;   // CHR ROM ignores writes (O-32)
+    }
+    uint32_t chr_banks_1k() const { return chr_size >> 10; }
+
+private:
+    void set_prg16(unsigned window, uint32_t bank);   // window 0 = $8000, 1 = $C000
+    void set_prg32(uint32_t bank);
+    void set_chr8(uint32_t bank);
+    void set_chr4(unsigned half, uint32_t bank);
+    void set_mirroring(unsigned mode);                // 0 / 1 single screen, 2 vertical, 3 horizontal
+    void mmc1_sync();
+};
+
 // One length-counter channel: pulse 1, pulse 2, triangle, noise. Envelope, sweep and timer state only
 // matter for audio synthesis, which this milestone does not provide.
 struct Channel {
@@ -38,12 +90,11 @@ struct Apu {
     bool     dmc_have_sample, dmc_have_dma;
     int32_t  dmc_acc, dmc_period;
 
-    const uint8_t* prg;        // DMC sample fetches read CPU $8000-$FFFF through this view
-    uint32_t       prg_mask;
+    const Mapper*  map;        // DMC sample fetches read CPU $8000-$FFFF through the mapped PRG windows
 
     static const int32_t kFrameStepUnits = 14915 * 24;
 
-    void init(const uint8_t* prg_view, uint32_t mask);
+    void init(const Mapper* mapper);
     void reset();
     void power();
     void write(uint16_t addr, uint8_t val);
@@ -61,13 +112,12 @@ struct Ppu {
     uint8_t  reg_ctrl, reg_mask, reg_status, reg_oam_addr, io_latch, oam_spl;
     uint16_t v, t;
     uint8_t  fine_x, w, data_buf;
-    bool     mirror_vertical;
+    Mapper*  map;              // CHR windows and nametable mapping
     bool     vis_scanline;     // FCEUX's `scanline < 240`, set by the frame scheduler (parity spec O-34)
 
     uint8_t  nt[0x800];        // physical nametable RAM
     uint8_t  pal[0x20];        // palette RAM with the $3F10/14/18/1C mirrors resolved at write time
     uint8_t  oam[0x100];
-    const uint8_t* chr;        // 8 KB CHR ROM
 
     // Lazy line renderer state (parity spec O-19)
     bool     rl_on;
@@ -87,7 +137,7 @@ struct Ppu {
     uint8_t* fb;               // host frame buffer or NULL
     Cpu*     cpu;
 
-    void init(const uint8_t* chr_rom, bool vertical, uint8_t* frame, Cpu* c);
+    void init(Mapper* mapper, uint8_t* frame, Cpu* c);
     void reset_registers();
     void power();
 
@@ -128,8 +178,7 @@ private:
 struct Cpu : nrt_cpu_regs {
     uint8_t  ram[0x800];
     uint8_t  wram[0x2000];
-    const uint8_t* prg;
-    uint32_t prg_mask;
+    Mapper*  map;
 
     const uint16_t*    code_slot;   // generated instructions: slot by PRG offset (0 = interpret) into code_fns, or NULL
     const nrt_insn_fn* code_fns;
@@ -144,7 +193,7 @@ struct Cpu : nrt_cpu_regs {
     Ppu* ppu;
     Apu* apu;
 
-    void init(const uint8_t* prg_view, uint32_t mask, Ppu* p, Apu* a);
+    void init(Mapper* mapper, Ppu* p, Apu* a);
     void reset();              // power-on reset
     void hot_reset();          // the RESET button
     void power();
@@ -168,6 +217,8 @@ struct nrt_machine {
     nrt::Cpu  cpu;
     nrt::Ppu  ppu;
     nrt::Apu  apu;
+    nrt::Mapper map;
+    uint8_t   chr_ram[0x2000]; // CHR RAM of boards without CHR ROM
     nrt_hooks hooks;
     uint8_t*  frame;
     int       ppu_budget;      // CPU budget in PPU dots; negative = overshoot debt carried to the next slice (O-9)

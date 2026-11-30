@@ -1,0 +1,27 @@
+# physical PRG offsets (p:) of instructions that ran in the interpreter; fed back by tools/coverage_report.py
+p:14000
+p:14031
+p:14033
+p:14036
+p:14038
+p:1403B
+p:1403E
+p:14041
+p:14043
+p:14045
+p:14048
+p:1404A
+p:1404C
+p:1404F
+p:14052
+p:14054
+p:14057
+p:14387
+p:1438A
+p:1438D
+p:14390
+p:14392
+p:14395
+p:14398
+p:14BA6
+p:14BA8

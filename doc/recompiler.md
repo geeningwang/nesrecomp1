@@ -14,25 +14,31 @@ executing precisely the steps the interpreter executes, dispatched by the PC the
    operand bytes, addressing mode and cycle counts are constants; the C compiler folds the rest. Because the bodies
    are copied rather than rewritten, the interpreter and the generated code cannot drift apart. They are still not
    each other's proof: both are checked against FCEUX and the independent nestest log.
-3. **Dispatch.** The runtime looks up `slot[PC offset]` (2 bytes per PRG byte) and calls `fns[slot - 1]`; slot 0
+3. **Dispatch.** The runtime looks up `slot[PC offset]` (2 bytes per PRG byte; for a banked board the offset is the
+   *physical* PRG offset of the bank currently mapped at that address, `Mapper::prg_offset`) and calls `fns[slot - 1]`; slot 0
    runs the interpreter instead. Interrupt entry, the per-instruction observation hook and all bus, PPU and APU
    behaviour stay in the runtime, so interpreted and generated instructions can be mixed freely.
-4. **Identity.** A module carries `nrt_rom_hash()` of the PRG and CHR it was generated from; attaching it to any other
+4. **Banked boards (mappers 1, 2, 3, 7).** Functions are keyed by physical PRG offset, so one function serves a
+   bank wherever it is mapped and a bank switch needs no invalidation. Seeds for banked games are `p:HEX` physical
+   offsets (what `nrt_native` writes into `coverage.txt`). An instruction whose bytes cross an 8 KB window boundary
+   is skipped and runs in the interpreter, because the next bytes belong to whatever bank is mapped next.
+5. **Identity.** A module carries `nrt_rom_hash()` of the PRG, the CHR and the mapper number it was generated from; attaching it to any other
    ROM is refused. The harness also refuses a ROM it has no module for.
 
 Consequence for correctness: dispatch is by the actual PC, so a wrong guess of the code map (an operand byte
 treated as an opcode, a missing entry) costs only coverage. An address with no function runs in the interpreter and
 is reported as "missed". Instructions whose operand bytes would run off the end of PRG are not generated.
 
-Not covered yet, and handled by the interpreter if it ever happens: code executed from RAM or work RAM (nothing in
-the NROM set does it), mappers other than 0, and block-level optimisation (flag liveness, bulk cycle charging),
-which stays experimental until it passes the same gates.
+Not covered, and handled by the interpreter: code executed from RAM or work RAM (Zelda copies routines into its
+battery RAM and runs them there; that is about 9% of its executed instructions, and the interpreter runs them
+correctly). Mappers 4/5/91 are not implemented. Block-level optimisation (flag liveness, bulk cycle charging) stays
+experimental until it passes the same gates.
 
 ## Use
 
 ```
 python tools/gen_insn.py --game "Mappy"                    # from out/<slug>/ (build_rom.py), uses CDL if present
-python tools/gen_insn.py --rom x.nes --name x              # any mapper-0 image, descent from the vectors
+python tools/gen_insn.py --rom x.nes --name x              # any mapper 0/1/2/3/7 image, descent from the vectors
 python tools/gen_registry.py [slug ...]                    # generated/registry.c
 cmake -DNRT_GAMES="mappy;tennis" ...                       # or ALL: builds nrt_native with those games linked in
 nrt_native game.nes --dump OUT --frames 3000 --digest ...  # same command line as nes1/FCEUX; writes OUT/coverage.txt
@@ -51,6 +57,8 @@ python tools/coverage_report.py DIR                        # generated vs interp
 | 23-entry suite (probes, color test, Mappy, nestest), 3000 frames, every scanline | identical |
 | Nine NROM games (Mappy TAS + walkthrough, Pac-Man, Son Son, Tennis, Excitebike x3, Ice Climber, Yie Ar Kung-Fu, Battle City full 10,000 frames, Nuts & Milk without input), 3000 frames every scanline + line-by-line traces + native FM2 playback | identical, 770,835,469 generated / 120 interpreted = 99.99998% |
 | Interpreter only (`NRT_NO_CODE`, `nrt_test`), suite, 3000 frames | identical (regression after the CPU state refactor) |
+| **Mapper wave 1** (M5): 8 games, mappers 1, 2, 3, 7 (Adventure Island, Little Mermaid, Indy Heat, Solstice, Bugs Bunny, Dr. Mario, RoboCop 3, Zelda); generated-code `nrt_native`, 17 movies (Solstice's walkthrough needs NewPPU, which the oracle does not model), 3000 frames every scanline + traces + native FM2 playback | identical; 990.6M generated / 22.0M interpreted instructions |
+| Same, per game after one round of seed feedback | Adventure Island, Little Mermaid, Indy Heat, Bugs Bunny, RoboCop 3: 100.0000%; Dr. Mario 99.9997%; Zelda 90.5% (see below) |
 
 What the numbers mean.
 
@@ -66,5 +74,9 @@ What the numbers mean.
   instruction at `/O2`, plus 2 bytes of slot table per PRG byte); a single game is 0.5 MB. Compile time is about 6 ms
   per instruction function on one core. Embedded size and speed are not measured yet.
 
-Not done: block-level optimisation, mappers other than 0, full-length movies, and generated-code speed
-measurements.
+- Zelda's 9.5% interpreted share is code it copies into its battery RAM and runs from `$6xxx`. Work-RAM code has no
+  fixed address in PRG, so it stays interpreted by design; the interpreter executes it identically to FCEUX.
+- Little Mermaid's bank switch on line 20 and Zelda's mid-line `$2007` reads were found by these movies, not by the
+  probes (see `runtime.md` and nes1 spec O-44).
+
+Not done: block-level optimisation, mappers 4/5/91, full-length movies, and generated-code speed measurements.

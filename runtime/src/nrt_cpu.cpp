@@ -247,17 +247,17 @@ static const opcode opcode_items[256] =
 uint8_t Cpu::rd8(uint16_t a) const
 {
 	if (a < 0x2000) return ram[a & 0x7FF];
-	if (a >= 0x8000) return prg[(uint32_t)(a - 0x8000) & prg_mask];
-	if (a >= 0x6000) return wram[a - 0x6000];
+	if (a >= 0x8000) return map->prg_byte(a);
+	if (a >= 0x6000 && map->has_wram)
+		return map->wram_on() ? wram[a - 0x6000] : data_bus;   // disabled MMC1 RAM: the bus holds its last value
 	return 0;
 }
 
-void Cpu::init(const uint8_t* prg_view, uint32_t mask, Ppu* p, Apu* a)
+void Cpu::init(Mapper* mapper, Ppu* p, Apu* a)
 {
 	memset(this, 0, sizeof(*this));
 	ram_ptr = ram;
-	prg = prg_view;
-	prg_mask = mask;
+	map = mapper;
 	ppu = p;
 	apu = a;
 	port_enabled[0] = port_enabled[1] = true;
@@ -298,6 +298,7 @@ void Cpu::power()
 	ra = rx = ry = 0;
 	for (int i = 0; i < 0x800; ++i)
 		ram[i] = (i & 0x04) ? 0xFF : 0x00;
+	if (map->id == 1) memset(wram, 0, sizeof(wram));   // FCEUX re-initialises MMC1 work RAM on power, battery or not (m1_reset)
 	cycle = 0;
 	apu_cycle = 0;
 	memset(pads, 0, sizeof(pads));
@@ -337,7 +338,7 @@ uint8_t Cpu::mem_read(uint16_t addr)
 		}
 		v = (uint8_t)((data_bus & 0xC0) | bit);
 	}
-	else if (addr >= 0x6000)                 // $6000-$7FFF work RAM, $8000-$FFFF PRG ROM
+	else if (addr >= 0x8000 || (addr >= 0x6000 && map->wram_on()))   // $6000-$7FFF work RAM, $8000-$FFFF PRG ROM
 		v = rd8(addr);
 	else                                     // $4000-$4014, $4018-$5FFF: nothing drives the bus
 		v = data_bus;
@@ -392,8 +393,10 @@ void Cpu::mem_write(uint16_t addr, uint8_t val)
 		last_strobe = val & 1;
 		return;
 	}
-	// $6000-$7FFF work RAM; writes to PRG ROM ($8000-$FFFF) and unmapped space are ignored
-	if (addr >= 0x6000 && addr < 0x8000)
+	// $6000-$7FFF work RAM; $8000-$FFFF are the mapper's registers (PRG is ROM); other space is ignored
+	if (addr >= map->reg_lo)
+		map->write(addr, val, cycle);
+	else if (addr >= 0x6000 && map->wram_on())
 		wram[addr - 0x6000] = val;
 }
 
@@ -401,7 +404,7 @@ void Cpu::mem_write(uint16_t addr, uint8_t val)
 void Cpu::run_one()
 {
 	if (code_slot && rpc >= 0x8000) {
-		const unsigned slot = code_slot[(uint32_t)(rpc - 0x8000) & prg_mask];
+		const unsigned slot = code_slot[map->prg_offset(rpc)];
 		if (slot) {
 			++gen_count;
 			code_fns[slot - 1](this);

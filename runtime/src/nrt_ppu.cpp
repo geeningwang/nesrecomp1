@@ -14,11 +14,10 @@ static inline uint8_t fb_index_byte(uint8_t nes_color, unsigned emph_idx)
     return (uint8_t)((nes_color & 0x3F) | flag);
 }
 
-void Ppu::init(const uint8_t* chr_rom, bool vertical, uint8_t* frame, Cpu* c)
+void Ppu::init(Mapper* mapper, uint8_t* frame, Cpu* c)
 {
     memset(this, 0, sizeof(*this));
-    chr = chr_rom;
-    mirror_vertical = vertical;
+    map = mapper;
     fb = frame;
     cpu = c;
     sphitx = 0x100;
@@ -48,9 +47,7 @@ void Ppu::power()
 uint16_t Ppu::nt_index(uint16_t addr) const
 {
     addr &= 0x2FFF;
-    const unsigned nt_sel = (unsigned)(addr - 0x2000) / 0x400;
-    const unsigned off = (unsigned)(addr - 0x2000) % 0x400;
-    return (uint16_t)((mirror_vertical ? (nt_sel & 1) : ((nt_sel >> 1) & 1)) * 0x400 + off);
+    return (uint16_t)(map->nt_map[(addr >> 10) & 3] * 0x400 + (addr & 0x3FF));
 }
 
 static inline unsigned pal_index(uint16_t addr)
@@ -65,7 +62,7 @@ uint8_t Ppu::mem_read(uint16_t addr) const
     addr &= 0x3FFF;
     if (addr >= 0x3F00) return pal[pal_index(addr)];
     if (addr >= 0x2000) return nt[nt_index(addr)];
-    return chr[addr];
+    return map->chr_byte(addr);
 }
 
 void Ppu::mem_write(uint16_t addr, uint8_t val)
@@ -73,12 +70,15 @@ void Ppu::mem_write(uint16_t addr, uint8_t val)
     addr &= 0x3FFF;
     if (addr >= 0x3F00) { pal[pal_index(addr)] = val; return; }
     if (addr >= 0x2000) { nt[nt_index(addr)] = val; return; }
-    // $0000-$1FFF is CHR ROM: PPU writes are ignored (spec O-32)
+    map->chr_write(addr, val);   // CHR ROM ignores writes (spec O-32); CHR RAM takes them
 }
 
 uint8_t Ppu::cpu_read(uint16_t addr)
 {
     addr = (uint16_t)(0x2000 + (addr & 0x0007));
+    // FCEUX latches the address of a $2007 read before it draws the pending part of the line; the catch-up can still
+    // advance V (coarse X), and the access then steps that advanced V (Zelda, frame 2143 of its first-quest TAS).
+    const uint16_t read_addr = (uint16_t)(v & 0x3FFF);
     sync_from_cpu();   // the picture up to this point is drawn before the register is read
 
     switch (addr)
@@ -94,13 +94,13 @@ uint8_t Ppu::cpu_read(uint16_t addr)
     case 0x2007:  // PPUDATA
     {
         uint8_t result = data_buf;
-        if ((v & 0x3FFF) >= 0x3F00) {
+        if (read_addr >= 0x3F00) {
             // Palette reads are not buffered and leave the I/O latch alone; the buffer is loaded from the
             // nametable underneath the palette, and greyscale masks the value read (spec O-42).
-            result = (uint8_t)(mem_read(v) & ((reg_mask & 1) ? 0x30 : 0xFF));
-            data_buf = mem_read((uint16_t)((v & 0x3FFF) - 0x1000));
+            result = (uint8_t)(mem_read(read_addr) & ((reg_mask & 1) ? 0x30 : 0xFF));
+            data_buf = mem_read((uint16_t)(read_addr - 0x1000));
         } else {
-            data_buf = mem_read(v);
+            data_buf = mem_read(read_addr);
             io_latch = result;
         }
         if ((reg_mask & 0x18) && vis_scanline)
@@ -347,8 +347,8 @@ void Ppu::bg_fetch_tile()
     const int sh = ((cy & 2) << 1) | (cx & 2);
     const uint8_t hi = (uint8_t)((att >> sh) & 3);
     const unsigned base = (reg_ctrl & 0x10) ? 0x1000u : 0u;
-    const uint8_t p0 = chr[base + name * 16u + fy];
-    const uint8_t p1 = chr[base + name * 16u + fy + 8u];
+    const uint8_t p0 = map->chr_byte((uint16_t)(base + name * 16u + fy));
+    const uint8_t p1 = map->chr_byte((uint16_t)(base + name * 16u + fy + 8u));
     for (int i = 0; i < 8; ++i) {
         const uint8_t c2 = (uint8_t)(((p0 >> (7 - i)) & 1) | (((p1 >> (7 - i)) & 1) << 1));
         bg_pipeline[1][i] = c2 ? (uint8_t)((hi << 2) | c2) : 0;
@@ -457,8 +457,8 @@ void Ppu::prepare_sprites(int sl)
                              : (unsigned)((sp[1] << 4) + ((reg_ctrl & 0x08) ? 0x1000 : 0));
         if (attr & 0x80) vadr = vadr + 7 - row + (tall ? 16 : 0) - (row & 8);
         else             vadr = vadr + row + (row & 8);
-        const uint8_t p0 = chr[vadr & 0x1FFF];
-        const uint8_t p1 = chr[(vadr + 8) & 0x1FFF];
+        const uint8_t p0 = map->chr_byte((uint16_t)(vadr & 0x1FFF));
+        const uint8_t p1 = map->chr_byte((uint16_t)((vadr + 8) & 0x1FFF));
         uint8_t mask = 0;
         for (int i = 0; i < 8; ++i) {
             const int b = (attr & 0x40) ? i : 7 - i;

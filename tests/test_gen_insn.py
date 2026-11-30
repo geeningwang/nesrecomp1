@@ -66,17 +66,23 @@ class GeneratorTests(unittest.TestCase):
         prg = bytes(16383) + bytes([0xAD])                       # LDA abs with no operand bytes left
         self.assertIsNone(gen_insn.gen_function(self.it, prg, 16383, "nrt_t"))
 
+    def test_banked_boards_skip_instructions_spanning_an_8k_window(self):
+        prg = bytes(0x1FFE) + bytes([0xAD, 0x00, 0x02]) + bytes(32768 - 0x2001)     # LDA $0200 at 0x1FFE
+        self.assertIsNotNone(gen_insn.gen_function(self.it, prg, 0x1FFE, "nrt_t", False))
+        self.assertIsNone(gen_insn.gen_function(self.it, prg, 0x1FFE, "nrt_t", True))
+        self.assertIsNotNone(gen_insn.gen_function(self.it, prg, 0x1FFD, "nrt_t", True))
+
     def test_kil_keeps_the_interpreter_cycle_model(self):
         text = gen_insn.gen_function(self.it, bytes([0x02]) + bytes(16383), 0, "nrt_t")
         self.assertIn("nrt_x_begin(c, 0x02, 2)", text)           # the APU runs only 2 cycles per KIL repeat
         self.assertIn("int instruction_cycles = 257;", text)
 
     def test_rom_hash_definition(self):
-        # FNV-1a 64 over prg_size and chr_size (u32 LE), then PRG, then CHR - the definition of nrt_rom_hash()
+        # FNV-1a 64 over prg_size, chr_size and mapper (u32 LE), then PRG, then CHR - the definition of nrt_rom_hash()
         h = 14695981039346656037
-        for byte in (1, 0, 0, 0, 2, 0, 0, 0, 7, 9, 8):
+        for byte in (1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 7, 9, 8):
             h = ((h ^ byte) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
-        self.assertEqual(gen_insn.fnv_rom_hash(bytes([7]), bytes([9, 8])), h)
+        self.assertEqual(gen_insn.fnv_rom_hash(bytes([7]), bytes([9, 8]), 3), h)
 
     def test_plain_rom_code_map_follows_control_flow(self):
         # LDX #0 / loop: INX / BNE loop / JMP done / done: JMP done

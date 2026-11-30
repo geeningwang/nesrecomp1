@@ -3,6 +3,7 @@ add_library(nrt STATIC
   src/nrt_apu.cpp
   src/nrt_cpu.cpp
   src/nrt_ppu.cpp
+  src/nrt_mapper.cpp
   src/nrt_machine.cpp)
 target_include_directories(nrt PUBLIC include)
 target_compile_features(nrt PUBLIC cxx_std_17)

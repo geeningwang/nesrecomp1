@@ -20,10 +20,10 @@ extern "C" const unsigned nrt_game_registry_count;
 namespace {
 
 struct Harness {
-    std::set<uint16_t> interpreted_pcs;   // PCs that ran in the interpreter although generated code is attached
+    std::set<uint32_t> interpreted_offsets;   // physical PRG offsets that ran in the interpreter although generated code is attached
     nrt_machine*      machine = nullptr;
     nesdump::Recorder rec;
-    std::vector<uint8_t> prg32, chr;   // dump views: CPU $8000-$FFFF and PPU $0000-$1FFF
+    mutable std::vector<uint8_t> prg32, chr;   // dump views: CPU $8000-$FFFF and PPU $0000-$1FFF as currently mapped
     std::vector<uint8_t> frame;
     int frame_no = 0;
     bool track_coverage = false;
@@ -49,6 +49,8 @@ struct Harness {
         nrt_logical_nametables(machine, s.ntv);
         memcpy(s.pal, nrt_palette_ram(machine), sizeof(s.pal));
         memcpy(s.oam, nrt_oam(machine), sizeof(s.oam));
+        nrt_get_chr_view(machine, chr.data());
+        nrt_get_prg_view(machine, prg32.data());
         s.chr = chr.data();
         s.prg = prg32.data();
         s.fb = frame.data();
@@ -73,7 +75,7 @@ struct Harness {
         Harness& h = *static_cast<Harness*>(ctx);
         nrt_state st;
         nrt_get_state(m, &st);
-        if (h.track_coverage && !nrt_has_code(m, st.pc)) h.interpreted_pcs.insert(st.pc);
+        if (h.track_coverage && st.pc >= 0x8000 && !nrt_has_code(m, st.pc)) h.interpreted_offsets.insert(nrt_prg_offset(m, st.pc));
         nesdump::Insn i;
         i.pc = st.pc;  i.op = nrt_cpu_peek(m, st.pc);
         i.a = st.a;  i.x = st.x;  i.y = st.y;  i.s = st.s;  i.p = st.p;
@@ -92,7 +94,13 @@ struct Harness {
     }
 };
 
-bool load_rom(const char* path, std::vector<uint8_t>& prg, std::vector<uint8_t>& chr, bool& vertical, std::string& err)
+struct RomInfo {
+    std::vector<uint8_t> prg, chr;
+    bool vertical = false, battery = false;
+    unsigned mapper = 0;
+};
+
+bool load_rom(const char* path, RomInfo& rom, std::string& err)
 {
     FILE* f = fopen(path, "rb");
     if (!f) { err = std::string("cannot open ") + path; return false; }
@@ -102,13 +110,16 @@ bool load_rom(const char* path, std::vector<uint8_t>& prg, std::vector<uint8_t>&
     while ((n = fread(buf, 1, sizeof(buf), f)) != 0) data.insert(data.end(), buf, buf + n);
     fclose(f);
     if (data.size() < 16 || memcmp(data.data(), "NES\x1a", 4) != 0) { err = "not an iNES ROM"; return false; }
-    if (data[4] < 1 || data[4] > 2 || data[5] != 1) { err = "only 1-2 PRG banks and 1 CHR bank are supported"; return false; }
-    if ((data[6] & 0xF0) != 0 || (data[7] & 0xF0) != 0 || (data[6] & 4)) { err = "only mapper 0 without a trainer is supported"; return false; }
-    const size_t prg_size = (size_t)data[4] * 16384;
-    if (data.size() != 16 + prg_size + 8192) { err = "file size does not match the iNES header"; return false; }
-    prg.assign(data.begin() + 16, data.begin() + 16 + (long)prg_size);
-    chr.assign(data.begin() + 16 + (long)prg_size, data.end());
-    vertical = (data[6] & 1) != 0;
+    if ((data[7] & 0x0C) == 0x08) { err = "NES 2.0 headers are not supported"; return false; }
+    if (data[6] & 4) { err = "trainers are not supported"; return false; }
+    if (data[6] & 8) { err = "four-screen cartridges are not supported"; return false; }
+    rom.mapper = (unsigned)((data[6] >> 4) | (data[7] & 0xF0));
+    const size_t prg_size = (size_t)data[4] * 16384, chr_size = (size_t)data[5] * 8192;
+    if (data[4] < 1 || data.size() != 16 + prg_size + chr_size) { err = "file size does not match the iNES header"; return false; }
+    rom.prg.assign(data.begin() + 16, data.begin() + 16 + (long)prg_size);
+    rom.chr.assign(data.begin() + 16 + (long)prg_size, data.end());
+    rom.vertical = (data[6] & 1) != 0;
+    rom.battery = (data[6] & 2) != 0;
     return true;
 }
 
@@ -126,20 +137,20 @@ int main(int argc, char** argv)
         fprintf(stderr, "--movie is only supported by the FCEUX verification runner; use --input\n");
         return 2;
     }
-    std::vector<uint8_t> prg, chr;
-    bool vertical = false;
-    if (!load_rom(cfg.rom.c_str(), prg, chr, vertical, err)) {
+    RomInfo rom;
+    if (!load_rom(cfg.rom.c_str(), rom, err)) {
         fprintf(stderr, "error: %s\n", err.c_str());
         return 2;
     }
 
     Harness h;
-    h.chr = chr;
-    h.prg32.resize(0x8000);
-    for (size_t i = 0; i < h.prg32.size(); ++i) h.prg32[i] = prg[i % prg.size()];
+    h.chr.assign(0x2000, 0);
+    h.prg32.assign(0x8000, 0);
     h.frame.assign(NRT_FRAME_BYTES, 0);
 
-    nrt_cart cart = { prg.data(), (uint32_t)prg.size(), chr.data(), (uint32_t)chr.size(), vertical ? uint8_t(1) : uint8_t(0) };
+    nrt_cart cart = { rom.prg.data(), (uint32_t)rom.prg.size(), rom.chr.empty() ? nullptr : rom.chr.data(),
+                      (uint32_t)rom.chr.size(), rom.vertical ? uint8_t(1) : uint8_t(0), (uint8_t)rom.mapper,
+                      rom.battery ? uint8_t(1) : uint8_t(0) };
 #ifdef NRT_EMBEDDED_GAME
     // The ROM named on the command line must be one this executable was generated from; run from the linked image.
     const nrt_game_entry* game = nullptr;
@@ -208,7 +219,7 @@ int main(int argc, char** argv)
         const std::string path = cfg.outdir + "/coverage.txt";
         if (FILE* f = fopen(path.c_str(), "w")) {
             fprintf(f, "generated %llu\ninterpreted %llu\n", (unsigned long long)stats.generated, (unsigned long long)stats.interpreted);
-            for (uint16_t pc : h.interpreted_pcs) fprintf(f, "missed %04X\n", pc);
+            for (uint32_t off : h.interpreted_offsets) fprintf(f, "missed p:%X\n", off);   // physical PRG offsets
             fclose(f);
         }
     }

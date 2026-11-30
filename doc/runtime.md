@@ -1,16 +1,17 @@
 # Runtime core (M1-C)
 
 `runtime/` is the portable machine: a C++17 core behind a C API (`runtime/include/nrt.h`). It models an NTSC NES
-with mapper 0 and is bit-for-bit equal to FCEUX 2.6.6 on everything the parity work has checked. It is the engine
-that generated game code, the desktop, web and STM32 front ends will share. This milestone provides the
-**interpreter only**; no generated code runs yet.
+with mappers 0, 1 (MMC1), 2 (UxROM), 3 (CNROM) and 7 (AxROM) and is bit-for-bit equal to FCEUX 2.6.6 on everything the
+parity work has checked. It is the engine that generated game code, the desktop, web and STM32 front ends share.
+`nrt_test` runs it as a pure interpreter; `nrt_native` links generated code for games (see `recompiler.md`).
 
 ## Design
 
 - One `nrt_machine` holds CPU, PPU, APU, bus and the frame scheduler. All state lives in a caller-supplied block
-  (`nrt_machine_size()` = 14,688 bytes, 8-byte aligned). No globals, no allocation, no file or console I/O, no
+  (`nrt_machine_size()`, 8-byte aligned). No globals, no allocation, no file or console I/O, no
   host headers; two machines can be interleaved and a block can be re-initialised.
-- ROM is passed as immutable views (`nrt_cart`): 16 or 32 KB PRG, 8 KB CHR. The frame buffer is optional and
+- ROM is passed as immutable views (`nrt_cart`): PRG up to 512 KB, CHR ROM up to 256 KB (or none: the machine then
+  holds 8 KB CHR RAM), the iNES mapper number and the battery flag. The frame buffer is optional and
   caller-owned: 256x240 palette-index bytes (bits 0-5 NES colour, bits 6-7 an emphasis flag), written a line at a
   time. Colour conversion is the host's job.
 - `nrt_hooks` give the observation points the parity tools use (before every instruction, after every visible
@@ -24,8 +25,24 @@ CPU-visible APU. The opcode table and every instruction body in `nrt_cpu.cpp` ar
 nes1's `cpu.cpp`; only the memory-access macros differ (2 KB RAM + 8 KB work RAM + a read-only PRG view instead
 of a flat 64 KB array). No FCEUX code is part of the runtime. FCEUX is only the oracle the tests run.
 
-Not in this milestone: audio synthesis (the APU models only what the CPU can observe: frame counter, length
-counters, DMC fetches and IRQs), mappers other than 0, battery saves.
+Not in the runtime yet: audio synthesis (the APU models only what the CPU can observe: frame counter, length
+counters, DMC fetches and IRQs), battery saves, mappers 4, 5 and 91.
+
+## Mappers (`runtime/src/nrt_mapper.cpp`)
+
+The CPU, PPU and DMC see PRG through four 8 KB windows and CHR through eight 1 KB windows, so a board is a few
+register writes that move window offsets. Boards are written from the documented hardware behaviour and then made
+to agree with FCEUX 2.6.6 wherever the two differ; the probes below and the game movies are the check. Where the
+behaviour was settled by reading FCEUX's board code (a GPL source that stays out of the runtime), the rule is
+listed here in our own words.
+
+| Board | Behaviour implemented (and checked against FCEUX) |
+|---|---|
+| all | CHR RAM powers on as `00 00 00 00 FF FF FF FF` repeated; the header's mirroring applies until the board has a say; a PPU line is drawn up to the CPU cycle of any write that changes CHR or mirroring (FCEUX's `setchr*`/`setmirror` do this), so a bank write moves the picture at that cycle. A game found this: Little Mermaid switches banks on scanline 20 and V differed there until the sync was added. |
+| 0, 3 | $6000-$7FFF is 8 KB RAM. CNROM selects an 8 KB CHR bank with any write to $8000-$FFFF (bank number masked to the CHR size). **No bus conflicts**: FCEUX ignores them for iNES 1.0 images. |
+| 2 | 16 KB switchable bank at $8000, last bank fixed at $C000, 8 KB CHR (ROM or RAM). **No work RAM**: $6000-$7FFF reads return the data bus and writes are ignored. |
+| 7 | 32 KB bank (bits 0-3, wrapped to the PRG size) plus single-screen page (bit 4), decoded over **$4020-$FFFF**. No work RAM. Each page keeps its own nametable contents. |
+| 1 | Serial port with the five-write shift register, control `$1F` at power-on, PRG modes 0-3, CHR 4 KB/8 KB, all four mirroring modes, registers decoded by address bits 13-14 only. The reset bit forces PRG mode 3 and ends the sequence. **The second write of a read-modify-write instruction is ignored only after a reset-bit write**, not after an ordinary write (the hardware rule is different; FCEUX is the target). PRG-register bit 4 disables the work RAM: writes are ignored and reads return the data bus. A soft reset leaves the board registers alone; a power cycle clears the work RAM. The PRG register alone does not draw the pending line (no CHR change). |
 
 ## Verification
 
@@ -42,6 +59,8 @@ unchanged. Windows (MSVC, `/W4 /WX`) is the primary host.
 | Controller serial, 5 attachments (`check_input_replay.py`) | identical |
 | Movies via `tools/run_movie_gate.py --emulator nrt_test.exe`: 3000 frames at every scanline + line-by-line traces + native FM2 playback (Mappy TAS and walkthrough, Pac-Man, Son Son, Tennis, Excitebike x3, Ice Climber, Yie Ar Kung-Fu) | identical |
 | Battle City misc, full 10,000 frames incl. its reset | identical |
+| Mapper wave 1, interpreter `nrt_test`: the same movie gate on 17 movies of the 8 mapper-1/2/3/7 games (Adventure Island, Little Mermaid, Indy Heat, Bugs Bunny, Dr. Mario, RoboCop 3, Zelda x4, ...) | identical (Solstice's walkthrough needs NewPPU and is not run) |
+| Mapper probes (`nes1/tool/make_mapper_probes.py`, 8 ROMs: bank select, MMC1 modes/serial/reset bit/RMW/WRAM, mirroring, bus-conflict candidates, soft reset and power cycle), 90 frames every scanline (`tools/run_probe_gate.py`) | identical |
 | API contract (`tests/rt_isolation_test.cpp`): repeat, interleaved machines, re-init, power cycle, bad carts/storage | passes |
 
 Portability (secondary, recorded separately): on the Linux VM the runtime builds warning-free with GCC 11, Clang and
@@ -57,5 +76,7 @@ frame buffer. Speed on real hardware is unmeasured.
 - The old block-level prototype `runtime/include/nesrt_ops.h` still has its own `nrt_cpu` state struct. It has to be
   reconciled with the interpreter's CPU state before generated code is linked (plan C6/C8).
 - 8x16 sprites, left-column clipping and the other checked corners are covered through the suite and probes, not
-  through every game; games outside the NROM set need more mappers first.
-- Full-length movies (up to 713,500 frames) have not been run.
+  through every game. Mappers 4 (MMC3, seven games), 5 (MMC5) and 91 are not implemented.
+- Full-length movies (up to 713,500 frames) have not been run; mapper wave 1 was run for 3000 frames per movie, so
+  the reset points far into the Solstice, RoboCop and Zelda movies are not yet reached.
+- Solstice's walkthrough movie requires NewPPU; the vendored FCEUX runs the old PPU path only, so it is unused.

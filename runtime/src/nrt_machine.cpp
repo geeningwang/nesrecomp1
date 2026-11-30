@@ -90,8 +90,14 @@ size_t nrt_machine_align(void) { return alignof(nrt_machine); }
 nrt_machine *nrt_machine_init(void *storage, size_t storage_size, const nrt_cart *cart, uint8_t *frame)
 {
     if (!storage || storage_size < sizeof(nrt_machine) || ((uintptr_t)storage % alignof(nrt_machine)) != 0) return NULL;
-    if (!cart || !cart->prg || !cart->chr) return NULL;
-    if ((cart->prg_size != 16384 && cart->prg_size != 32768) || cart->chr_size != 8192) return NULL;
+    if (!cart || !cart->prg) return NULL;
+    if (cart->prg_size == 0 || cart->prg_size % 16384 != 0 || cart->prg_size > 524288) return NULL;
+    if (cart->chr_size != 0 && (cart->chr_size % 8192 != 0 || cart->chr_size > 262144 || !cart->chr)) return NULL;
+    switch (cart->mapper) {
+    case 0: if ((cart->prg_size != 16384 && cart->prg_size != 32768) || cart->chr_size != 8192) return NULL; break;
+    case 1: case 2: case 3: case 7: break;
+    default: return NULL;
+    }
 
     nrt_machine *m = (nrt_machine *)storage;
     memset(m, 0, sizeof(*m));
@@ -99,17 +105,19 @@ nrt_machine *nrt_machine_init(void *storage, size_t storage_size, const nrt_cart
     m->rom_hash = nrt_rom_hash(cart);
     m->ppudead = 2;
     m->cur_scanline = -1;
-    m->apu.init(cart->prg, cart->prg_size - 1);
-    m->ppu.init(cart->chr, cart->vertical_mirroring != 0, frame, &m->cpu);
-    m->cpu.init(cart->prg, cart->prg_size - 1, &m->ppu, &m->apu);
+    m->map.init(cart, m->chr_ram);
+    m->apu.init(&m->map);
+    m->ppu.init(&m->map, frame, &m->cpu);
+    m->map.ppu = &m->ppu;
+    m->cpu.init(&m->map, &m->ppu, &m->apu);
     return m;
 }
 
 uint64_t nrt_rom_hash(const nrt_cart *cart)
 {
     uint64_t h = 14695981039346656037ULL;
-    const uint32_t sizes[2] = { cart->prg_size, cart->chr_size };
-    for (int i = 0; i < 2; ++i)
+    const uint32_t sizes[3] = { cart->prg_size, cart->chr_size, cart->mapper };
+    for (int i = 0; i < 3; ++i)
         for (int b = 0; b < 4; ++b) { h ^= (uint8_t)(sizes[i] >> (8 * b)); h *= 1099511628211ULL; }
     for (uint32_t i = 0; i < cart->prg_size; ++i) { h ^= cart->prg[i]; h *= 1099511628211ULL; }
     for (uint32_t i = 0; i < cart->chr_size; ++i) { h ^= cart->chr[i]; h *= 1099511628211ULL; }
@@ -120,7 +128,7 @@ int nrt_attach_code(nrt_machine *m, const nrt_code_module *module)
 {
     if (!module) { m->cpu.code_slot = NULL; m->cpu.code_fns = NULL; return 0; }
     if (module->abi != NRT_CODE_ABI || !module->slot || !module->fns) return -1;
-    if (module->prg_size != m->cpu.prg_mask + 1) return -2;
+    if (module->prg_size != m->map.prg_size) return -2;
     if (module->rom_hash != m->rom_hash) return -3;
     m->cpu.code_slot = module->slot;
     m->cpu.code_fns = module->fns;
@@ -129,7 +137,7 @@ int nrt_attach_code(nrt_machine *m, const nrt_code_module *module)
 
 int nrt_has_code(const nrt_machine *m, uint16_t pc)
 {
-    return m->cpu.code_slot && pc >= 0x8000 && m->cpu.code_slot[(uint32_t)(pc - 0x8000) & m->cpu.prg_mask] != 0;
+    return m->cpu.code_slot && pc >= 0x8000 && m->cpu.code_slot[m->map.prg_offset(pc)] != 0;
 }
 
 void nrt_get_exec_stats(const nrt_machine *m, nrt_exec_stats *out)
@@ -157,6 +165,7 @@ void nrt_set_hooks(nrt_machine *m, const nrt_hooks *hooks)
 void nrt_soft_reset(nrt_machine *m)
 {
     m->cpu.hot_reset();
+    m->map.reset();
     m->ppu.reset_registers();
     m->apu.reset();
     m->kook = 0;
@@ -165,6 +174,7 @@ void nrt_soft_reset(nrt_machine *m)
 
 void nrt_power_cycle(nrt_machine *m)
 {
+    m->map.power();
     m->cpu.power();
     m->ppu.power();
     m->apu.power();
@@ -195,7 +205,7 @@ void nrt_get_state(const nrt_machine *m, nrt_state *s)
     s->ctrl = p.reg_ctrl; s->mask = p.reg_mask; s->status = p.reg_status; s->oamaddr = p.reg_oam_addr;
     s->v = p.v; s->t = p.t;
     s->fine_x = p.fine_x; s->w = p.w; s->readbuf = p.data_buf;
-    s->vertical_mirroring = p.mirror_vertical;
+    s->vertical_mirroring = p.map->nt_map[0] == p.map->nt_map[2] && p.map->nt_map[0] != p.map->nt_map[1];   // FCEUX's rule
     s->data_bus = c.data_bus; s->ppu_latch = p.io_latch;
 
     memcpy(s->apu_regs, a.reg_shadow, sizeof(s->apu_regs));
@@ -217,6 +227,29 @@ void nrt_get_state(const nrt_machine *m, nrt_state *s)
     s->irq[0] = c.nmi_state;
     s->irq[1] = a.irq_line() ? 1 : 0;
     s->irq[2] = c.jammed ? 1 : 0;
+}
+
+void nrt_get_prg_view(const nrt_machine *m, uint8_t out[0x8000])
+{
+    for (unsigned w = 0; w < 4; ++w)
+        memcpy(out + w * 0x2000, m->map.prg + m->map.prg_page[w], 0x2000);
+}
+
+void nrt_get_chr_view(const nrt_machine *m, uint8_t out[0x2000])
+{
+    const uint8_t *base = m->map.chr_rom ? m->map.chr_rom : m->map.chr_ram;
+    for (unsigned w = 0; w < 8; ++w)
+        memcpy(out + w * 0x400, base + m->map.chr_page[w], 0x400);
+}
+
+uint32_t nrt_prg_offset(const nrt_machine *m, uint16_t pc) { return m->map.prg_offset(pc); }
+
+void nrt_get_mapper_state(const nrt_machine *m, uint8_t out[16])
+{
+    memset(out, 0, 16);
+    memcpy(out, m->map.reg, 8);
+    out[8] = m->map.shift;
+    out[9] = m->map.count;
 }
 
 int nrt_current_scanline(const nrt_machine *m) { return m->cur_scanline; }

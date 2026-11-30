@@ -720,6 +720,11 @@ Exit: Mappy in a browser (local), Playwright digest matches.
 * Games: Adventure Island, Little Mermaid, Indy Heat, Solstice, Bugs Bunny, Dr. Mario, RoboCop 3, Zelda.
 Exit: T3/T4/T5 for these eight games.
 
+Status (mapper wave 1 implemented, verified at 3000 frames per movie):
+* Done: mappers 1, 2, 3, 7 in `runtime/src/nrt_mapper.cpp`; 8 mapper probes (`nes1/tool/make_mapper_probes.py`, gate `tools/run_probe_gate.py`); generated code keyed by physical PRG offset; 17 of 18 movies identical to FCEUX on both `nrt_test` and `nrt_native` (Solstice's walkthrough needs NewPPU, which the oracle lacks); coverage 99.9997-100% for six games.
+* Findings that differ from the plan text: FCEUX models **no bus conflicts** for these boards and no work RAM for mappers 2/7; its MMC1 ignores only the write after a reset-bit write; a bank or mirroring write draws the pending part of the line first (Little Mermaid line 20); a `$2007` read uses V from before the line catch-up (Zelda frame 2143). All are recorded in `runtime.md` and nes1 spec O-44/O-45.
+* Not done: battery save (WRAM persistence), full-length movies and the late reset points of the Solstice/RoboCop/Zelda movies, work-RAM code guards (Zelda's RAM routines stay interpreted, about 9.5% of its executed instructions).
+
 ### M6 Mapper wave 2: MMC3
 * Mapper 4 with the A12-driven IRQ at FCEUX's exact timing (new observations into `doc/fidelity_spec.md`, probe ROMs generated like the nes1 ones), WRAM, mirroring; PPU hooks for A12 events (mid-line pattern table switches).
 * Games: Super C, Contra Force, Captain America, Double Dragon II, Felix, Kunio Soccer, Tecmo World Cup.

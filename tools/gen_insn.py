@@ -151,7 +151,9 @@ def case_text(cases, label):
 # ---------------------------------------------------------------- code map
 
 class PlainRom:
-    """Mapper-0 ROM without assembler metadata: PRG offset = (CPU address - $8000) mod PRG size."""
+    """A ROM without assembler metadata. The code map can only resolve CPU addresses that are not banked: all of
+    NROM/CNROM, the fixed $C000 bank of UxROM/MMC1, and the current 32 KB bank of AxROM (relative to the code
+    that jumps there). Other targets stay unresolved and are found by the executed-PC feedback instead."""
 
     def __init__(self, path):
         data = open(path, "rb").read()
@@ -160,25 +162,37 @@ class PlainRom:
         n = data[4] * 16384
         self.prg = data[16:16 + n]
         self.chr = data[16 + n:16 + n + data[5] * 8192]
+        self.mapper = (data[6] >> 4) | (data[7] & 0xF0)
         self.regions = []
         self.cdl = None
 
     def off_to_cpu(self, off):
+        if self.mapper in (1, 2):
+            return 0xC000 + off - (len(self.prg) - 16384) if off >= len(self.prg) - 16384 else 0x8000 + off % 16384
+        if self.mapper == 7:
+            return 0x8000 + off % 32768
         return 0x8000 + off if len(self.prg) == 32768 else 0xC000 + off
 
     def cpu_to_off(self, addr, near_off):
         if addr < 0x8000:
             return None
+        if self.mapper in (1, 2):                      # last 16 KB fixed at $C000
+            return len(self.prg) - 16384 + addr - 0xC000 if addr >= 0xC000 else None
+        if self.mapper == 7:                           # 32 KB banks: stay in the bank of the calling code
+            return (near_off // 32768) * 32768 + addr - 0x8000
         return (addr - 0x8000) & (len(self.prg) - 1)
 
     def vector_seeds(self):
         seeds = set()
-        for k in range(3):
-            a = len(self.prg) - 6 + 2 * k
-            v = self.prg[a] | (self.prg[a + 1] << 8)
-            o = self.cpu_to_off(v, 0)
-            if o is not None:
-                seeds.add(o)
+        banks = range(len(self.prg) // 32768) if self.mapper == 7 else [None]
+        for bank in banks:
+            end = len(self.prg) if bank is None else (bank + 1) * 32768
+            for k in range(3):
+                a = end - 6 + 2 * k
+                v = self.prg[a] | (self.prg[a + 1] << 8)
+                o = self.cpu_to_off(v, end - 1)
+                if o is not None:
+                    seeds.add(o)
         return seeds
 
 
@@ -205,7 +219,8 @@ def load_game(args):
                     seeds.add(r["off"] + addr - r["start"])
                     break
     n = len(g.prg)
-    return g, seeds, slug, rom[:16], rom[16 + n:16 + n + 8192]
+    chr_size = rom[5] * 8192
+    return g, seeds, slug, rom[:16], rom[16 + n:16 + n + chr_size]
 
 
 def code_map(game, seeds, extra_pcs, use_cdl=True):
@@ -218,6 +233,9 @@ def code_map(game, seeds, extra_pcs, use_cdl=True):
     if extra_pcs:
         extra = set()
         for pc in extra_pcs:
+            if isinstance(pc, tuple):                 # ("p", physical PRG offset)
+                extra.add(pc[1])
+                continue
             o = game.cpu_to_off(pc, 0) if not game.regions else _cpu_to_off_any(game, pc)
             if o is not None:
                 extra.add(o)
@@ -234,9 +252,10 @@ def _cpu_to_off_any(game, addr):
 
 # ---------------------------------------------------------------- C generation
 
-def fnv_rom_hash(prg, chr_):
+def fnv_rom_hash(prg, chr_, mapper=0):
+    """The definition of nrt_rom_hash(): FNV-1a 64 over prg_size, chr_size and mapper (u32 LE), then PRG, then CHR."""
     h = 14695981039346656037
-    for v in (len(prg), len(chr_)):
+    for v in (len(prg), len(chr_), mapper):
         for b in range(4):
             h = ((h ^ ((v >> (8 * b)) & 0xFF)) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
     for byte in prg + chr_:
@@ -244,11 +263,14 @@ def fnv_rom_hash(prg, chr_):
     return h
 
 
-def gen_function(it, prg, off, sym):
+def gen_function(it, prg, off, sym, banked=False):
     op = prg[off]
     name, size, mode, cycles, extra = it.table[op]
-    if off + (size if name != "SKIL" else 1) > len(prg):
+    span = size if name != "SKIL" else 1
+    if off + span > len(prg):
         return None
+    if banked and (off & 0x1FFF) + span > 0x2000:
+        return None      # the operand bytes would come from another 8 KB window, which may hold different code
     last = prg[off + size - 1] if size > 1 else 0
     op8 = prg[off + 1] if size >= 2 else 0
     op16 = (prg[off + 1] | (prg[off + 2] << 8)) if size >= 3 else 0
@@ -296,33 +318,45 @@ def main():
 
     game, seeds, slug, header, chr_ = load_game(args)
     prg = game.prg
-    if len(prg) not in (16384, 32768) or len(chr_) != 8192:
-        sys.exit("only NROM images (16/32 KB PRG, 8 KB CHR) are supported")
+    header_bytes = header
+    mapper = (header_bytes[6] >> 4) | (header_bytes[7] & 0xF0)
+    battery = (header_bytes[6] >> 1) & 1
+    if mapper not in (0, 1, 2, 3, 7):
+        sys.exit("mapper %d is not supported yet" % mapper)
+    if len(prg) % 16384 or len(prg) > 524288 or len(chr_) % 8192:
+        sys.exit("unsupported PRG/CHR size")
+    if mapper == 0 and (len(prg) not in (16384, 32768) or len(chr_) != 8192):
+        sys.exit("NROM needs 16/32 KB PRG and 8 KB CHR")
+    banked = mapper in (1, 2, 7)
     seeds_file = args.seeds
     if not seeds_file:
         default = os.path.join(ROOT, "games", slug, "executed_pcs.txt")
         seeds_file = default if os.path.exists(default) else None
     extra = []
     if seeds_file:
-        extra = [int(l.split()[0], 16) for l in open(seeds_file) if l.strip() and not l.startswith("#")]
+        for l in open(seeds_file):
+            if not l.strip() or l.startswith("#"):
+                continue
+            tok = l.split()[0]
+            extra.append(("p", int(tok[2:], 16)) if tok.startswith("p:") else int(tok, 16))
     starts, unresolved, computed, sources = code_map(game, seeds, extra, not args.no_cdl)
 
     it = Interpreter()
     sym = "nrt_" + re.sub(r"[^a-z0-9]+", "_", slug.lower()).strip("_")
     funcs, skipped = {}, []
     for off in sorted(starts):
-        text = gen_function(it, prg, off, sym)
+        text = gen_function(it, prg, off, sym, banked)
         if text is None:
             skipped.append(off)
         else:
             funcs[off] = text
 
-    rom_hash = fnv_rom_hash(prg, chr_)
+    rom_hash = fnv_rom_hash(prg, chr_, mapper)
     vertical = header[6] & 1
     outdir = os.path.join(args.gen, slug)
     os.makedirs(outdir, exist_ok=True)
 
-    code = ["/* Generated by %s from a %d-byte PRG (rom hash %016X). Do not edit. */\n" % (GENERATOR, len(prg), rom_hash),
+    code = ["/* Generated by %s from a %d-byte PRG, mapper %d (rom hash %016X). Do not edit. */\n" % (GENERATOR, len(prg), mapper, rom_hash),
             "#include <stdbool.h>\n#include \"nrt_exec.h\"\n\n"
             "/* instruction ids and addressing modes, taken from the interpreter */\n", it.defs, "\n", it.branch_defs, "\n\n",
             "/* register names and bus helpers: see nrt_gen.h */\n#include \"nrt_gen.h\"\n\n",
@@ -346,15 +380,16 @@ def main():
             rows.append("\t" + ", ".join("0x%02X" % b for b in data[i:i + 16]) + ",")
         return "static const uint8_t %s[%d] = {\n%s\n};\n" % (name, len(data), "\n".join(rows))
     data_c = ["/* Generated by %s: the game's PRG and CHR images. Local build artefact, never committed. */\n" % GENERATOR,
-              "#include \"nrt.h\"\n\n", arr(sym + "_prg", prg), "\n", arr(sym + "_chr", chr_), "\n",
-              "const nrt_cart %s_cart = { %s_prg, %d, %s_chr, %d, %d };\n" % (sym, sym, len(prg), sym, len(chr_), vertical)]
+              "#include \"nrt.h\"\n\n", arr(sym + "_prg", prg), "\n", arr(sym + "_chr", chr_) if chr_ else "", "\n",
+              "const nrt_cart %s_cart = { %s_prg, %d, %s, %d, %d, %d, %d };\n"
+              % (sym, sym, len(prg), (sym + "_chr") if chr_ else "0", len(chr_), vertical, mapper, battery)]
     open(os.path.join(outdir, "nrt_game_data.c"), "w", newline="\n").write("".join(data_c))
 
     by_name = {}
     for off in funcs:
         n = it.table[prg[off]][0]
         by_name[n] = by_name.get(n, 0) + 1
-    report = {"game": slug, "symbol": sym, "generator": GENERATOR, "prg_size": len(prg), "rom_hash": "%016X" % rom_hash,
+    report = {"game": slug, "symbol": sym, "mapper": mapper, "generator": GENERATOR, "prg_size": len(prg), "rom_hash": "%016X" % rom_hash,
               "functions": len(funcs), "skipped_end_of_prg": len(skipped), "code_map_sources": sources,
               "unresolved_targets": len(unresolved),
               "computed_sites": {"jmp_indirect": sum(1 for x in computed if x[1] == "jmp_indirect"),

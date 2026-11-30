@@ -29,11 +29,13 @@ typedef struct nrt_machine nrt_machine;
 
 /* Immutable ROM views. The memory must outlive the machine. */
 typedef struct nrt_cart {
-    const uint8_t *prg;       /* 16384 or 32768 bytes (a 16 KB image is mirrored at $C000) */
+    const uint8_t *prg;       /* PRG ROM, a multiple of 16384 bytes, up to 512 KB (a lone 16 KB image is mirrored) */
     uint32_t       prg_size;
-    const uint8_t *chr;       /* exactly 8192 bytes of CHR ROM */
+    const uint8_t *chr;       /* CHR ROM, a multiple of 8192 bytes, or NULL with chr_size 0 for 8 KB of CHR RAM */
     uint32_t       chr_size;
-    uint8_t        vertical_mirroring;
+    uint8_t        vertical_mirroring;   /* the header's fixed mirroring (mappers with control of their own override it) */
+    uint8_t        mapper;               /* iNES mapper number: 0, 1 (MMC1), 2 (UxROM), 3 (CNROM) or 7 (AxROM) */
+    uint8_t        battery;              /* work RAM at $6000-$7FFF is battery backed */
 } nrt_cart;
 
 /* Attached controllers. Pad bits: A=1 B=2 Select=4 Start=8 Up=0x10 Down=0x20 Left=0x40 Right=0x80. */
@@ -88,7 +90,7 @@ void nrt_power_cycle(nrt_machine *m);
 /* Emulate one frame: two "dead" frames without vblank follow every reset or power cycle. */
 void nrt_run_frame(nrt_machine *m);
 
-/* Identity of a cart for generated code: FNV-1a 64 over prg_size and chr_size (u32 little endian), then PRG, then CHR. */
+/* Identity of a cart for generated code: FNV-1a 64 over prg_size, chr_size and mapper (u32 little endian each), then PRG, then CHR. */
 uint64_t nrt_rom_hash(const nrt_cart *cart);
 
 /* Attach generated code. Returns 0, or a negative value if it was generated for another ROM or ABI (nothing is
@@ -107,6 +109,9 @@ void nrt_debug_set_pc(nrt_machine *m, uint16_t pc);
 
 /* Observation. */
 void nrt_get_state(const nrt_machine *m, nrt_state *out);
+void nrt_get_prg_view(const nrt_machine *m, uint8_t out[0x8000]);   /* CPU $8000-$FFFF as mapped right now */
+void nrt_get_chr_view(const nrt_machine *m, uint8_t out[0x2000]);   /* PPU $0000-$1FFF as mapped right now */
+uint32_t nrt_prg_offset(const nrt_machine *m, uint16_t pc);         /* physical PRG offset behind CPU address pc (>= $8000) */
 int  nrt_current_scanline(const nrt_machine *m);            /* visible line being emulated, or -1 */
 const uint8_t *nrt_ram(const nrt_machine *m);               /* 0x800 bytes */
 const uint8_t *nrt_wram(const nrt_machine *m);              /* 0x2000 bytes, CPU $6000-$7FFF */
@@ -115,6 +120,7 @@ const uint8_t *nrt_palette_ram(const nrt_machine *m);       /* 0x20 bytes, mirro
 const uint8_t *nrt_oam(const nrt_machine *m);               /* 0x100 bytes */
 void nrt_logical_nametables(const nrt_machine *m, uint8_t out[0x1000]);   /* $2000-$2FFF as the PPU addresses them */
 uint8_t nrt_cpu_peek(const nrt_machine *m, uint16_t addr);  /* side-effect free CPU-visible byte (RAM, WRAM, PRG; else 0) */
+void nrt_get_mapper_state(const nrt_machine *m, uint8_t out[16]);   /* mapper registers, for diagnostics only */
 
 #ifdef __cplusplus
 }

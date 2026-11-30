@@ -11,11 +11,10 @@ static const uint8_t kLengthTable[32] = {
 
 static const int32_t kDmcPeriod[16] = { 428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54 };
 
-void Apu::init(const uint8_t* prg_view, uint32_t mask)
+void Apu::init(const Mapper* mapper)
 {
     memset(this, 0, sizeof(*this));
-    prg = prg_view;
-    prg_mask = mask;
+    map = mapper;
     fhcnt = kFrameStepUnits;
     dmc_acc = 1;
     dmc_period = 428;
@@ -43,7 +42,7 @@ void Apu::reset()
 void Apu::power()
 {
     const uint8_t dma_byte = dmc_buf;
-    init(prg, prg_mask);
+    init(map);
     dmc_buf = dma_byte;
 }
 
@@ -140,7 +139,7 @@ uint32_t Apu::advance(uint32_t cycles, uint8_t& bus)
     if (dmc_size && !dmc_have_dma)
     {
         stall = 4;
-        dmc_buf = prg[(0x8000u + dmc_addr - 0x8000u) & prg_mask];
+        dmc_buf = map->prg_byte((uint16_t)(0x8000u + dmc_addr));
         bus = dmc_buf;
         dmc_have_dma = true;
         dmc_addr = (dmc_addr + 1) & 0x7FFF;

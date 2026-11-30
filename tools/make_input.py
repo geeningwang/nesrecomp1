@@ -64,6 +64,8 @@ def read_movie(path, rom_md5):
             if started:
                 raise ReplayError("%s:%d: metadata after frame data" % (path, lineno))
             key, sep, value = line.partition(" ")
+            if key == "subtitle" and sep:   # any number of subtitles is legal and has no effect on playback
+                continue
             if not sep or key in metadata:
                 raise ReplayError("%s:%d: malformed or duplicate metadata %s" % (path, lineno, key))
             if key in ("savestate", "saveram"):
