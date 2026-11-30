@@ -38,6 +38,14 @@ C:\work\python\python.exe tools\build_rom.py --all --ca65 C:\work\nr\cc65\ca65.e
 (the repo is copied there with `tar`; the disassembly's `_misc` folders are not needed for the build).
 The outputs are copied back to the Mac for the Python analysis (`out/` is git-ignored).
 
+## Disk space on the Windows VM
+
+Scanline-level gate runs (`run_movie_gate.py --level scanline`, the default) write several GB per movie into `--work`.
+Delete each work folder after the gate has passed. Twice the VM's disk filled up (about 100 GB): the second time `sshd`
+stopped answering ("Connection timed out during banner exchange" while the TCP port still connected) and the VM had to
+be reset with `gcloud compute instances reset`; a gate that hits `No space left on device` reports `FAILED (2)`, which
+is an environment error, not a divergence.
+
 ## SDL2 on the Windows VM
 
 Download `SDL2-devel-<version>-VC.zip` from libsdl.org (2.30.9 was used), unzip it, and configure with
