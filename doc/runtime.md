@@ -42,6 +42,12 @@ Not in the runtime yet: mappers 4, 5 and 91.
 - **Battery RAM**: `nrt_has_battery`, `nrt_wram`, `nrt_load_wram`. A power cycle clears the RAM exactly as the verified
   model does, so front ends keep it themselves across a power cycle.
 
+- **Split carts** (`nrt_prg_pack`, `nrt_prg_region`, `nrt_code_ptr`, `nrt_prg_unpack`, `nrt_prg_track`): a cart may carry only the PRG
+  bytes the game reads, as named regions, plus the words that hold addresses of translated code. `nrt_machine_init()` fills the image
+  with `NRT_PRG_POISON`, copies the regions and writes the code pointers (little endian). `nrt_rom_hash()` leaves the PRG out for a
+  pack. `nrt_prg_track()` records every PRG read and counts reads of absent bytes; `nrt_cpu_peek` is a debugger view and is not
+  counted. See [code_data_split.md](code_data_split.md) and [data_block_discovery.md](data_block_discovery.md).
+
 Front ends: [desktop.md](desktop.md), [web.md](web.md).
 
 ## Mappers (`runtime/src/nrt_mapper.cpp`)

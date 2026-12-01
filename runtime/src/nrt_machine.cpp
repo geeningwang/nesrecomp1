@@ -33,6 +33,18 @@ void nrt_machine::run_ppu(int dots)
     }
 }
 
+// FCEUX: the board's per-line hook runs when the background or sprites are enabled and PPUCTRL bits 3-5 are not both
+// pattern tables at $1000 with 8x8 sprites ((PPU[0] & 0x38) != 0x18).
+bool nrt_machine::counter_clock_wanted() const
+{
+    return (ppu.reg_mask & 0x18) != 0 && (ppu.reg_ctrl & 0x38) != 0x18;
+}
+
+void nrt_machine::scanline_counter_clock()
+{
+    if (map.has_hb && counter_clock_wanted()) map.hb();
+}
+
 void nrt_machine::run_frame()
 {
     // The first two frames after power-on or reset are "ppudead": no vblank flag and no NMI, so the program stays
@@ -54,6 +66,7 @@ void nrt_machine::run_frame()
 
     // Pre-render line: 256 + 69 + (16 - kook) dots; line 0 begins at dot 325, where V is loaded from T.
     run_ppu(256);
+    scanline_counter_clock();   // FCEUX clocks a line counter here too, before the pre-render line's last 69 dots
     run_ppu(69);
     ppu.copy_t_to_v();
     ppu.line_start_frame((int64_t)cpu.cycle * kDotsPerCpuCycle + ppu_budget, -ppu_budget);
@@ -68,9 +81,19 @@ void nrt_machine::run_frame()
         cur_scanline = sl;
         run_ppu(256);
         ppu.line_end256(sl);
+        // FCEUX decides here whether the board's line counter is clocked in the middle of the next slices (rendering on and
+        // not both pattern tables at $1000). If rendering was off now but is on after the slices, it is clocked at their end.
+        const bool hb_mid = map.has_hb && counter_clock_wanted();
         run_ppu(6);
         ppu.copy_horizontal_bits();
-        run_ppu(63);
+        if (hb_mid) {
+            run_ppu(4);
+            map.hb();
+            run_ppu(59);
+        } else {
+            run_ppu(63);
+            if (map.has_hb && counter_clock_wanted()) map.hb();
+        }
         if (sl + 1 < 240)
             ppu.line_next(sl + 1, (int64_t)cpu.cycle * kDotsPerCpuCycle + ppu_budget, -ppu_budget);
         else
@@ -87,6 +110,41 @@ extern "C" {
 size_t nrt_machine_size(void) { return sizeof(nrt_machine); }
 size_t nrt_machine_align(void) { return alignof(nrt_machine); }
 
+void nrt_prg_unpack(const nrt_prg_pack *pack)
+{
+    memset(pack->image, NRT_PRG_POISON, pack->prg_size);
+    for (uint32_t i = 0; i < pack->region_count; ++i) {
+        const nrt_prg_region &r = pack->regions[i];
+        if (r.offset + r.size <= pack->prg_size) memcpy(pack->image + r.offset, r.bytes, r.size);
+    }
+    for (uint32_t i = 0; i < pack->code_ptr_count; ++i) {
+        const nrt_code_ptr &c = pack->code_ptrs[i];
+        if (c.offset + 2 <= pack->prg_size) { pack->image[c.offset] = (uint8_t)c.address; pack->image[c.offset + 1] = (uint8_t)(c.address >> 8); }
+    }
+}
+
+void nrt_prg_flags_init(uint8_t *flags, uint32_t prg_size, const nrt_prg_pack *pack)
+{
+    memset(flags, pack ? 0 : 1, prg_size);
+    if (!pack) return;
+    for (uint32_t i = 0; i < pack->region_count; ++i)
+        for (uint32_t k = 0; k < pack->regions[i].size && pack->regions[i].offset + k < prg_size; ++k)
+            flags[pack->regions[i].offset + k] = 1;
+    for (uint32_t i = 0; i < pack->code_ptr_count; ++i)
+        if (pack->code_ptrs[i].offset + 2 <= prg_size) flags[pack->code_ptrs[i].offset] = flags[pack->code_ptrs[i].offset + 1] = 1;
+}
+
+void nrt_prg_track(nrt_machine *m, uint8_t *flags)
+{
+    m->map.prg_flags = flags;
+    m->map.absent_reads = 0;
+    if (flags) {   // the power-on reset read the reset vector before tracking could start
+        m->map.note_read(m->map.prg_offset(0xFFFC));
+        m->map.note_read(m->map.prg_offset(0xFFFD));
+    }
+}
+uint32_t nrt_prg_absent_reads(const nrt_machine *m) { return m->map.absent_reads; }
+
 nrt_machine *nrt_machine_init(void *storage, size_t storage_size, const nrt_cart *cart, uint8_t *frame)
 {
     if (!storage || storage_size < sizeof(nrt_machine) || ((uintptr_t)storage % alignof(nrt_machine)) != 0) return NULL;
@@ -95,10 +153,11 @@ nrt_machine *nrt_machine_init(void *storage, size_t storage_size, const nrt_cart
     if (cart->chr_size != 0 && (cart->chr_size % 8192 != 0 || cart->chr_size > 262144 || !cart->chr)) return NULL;
     switch (cart->mapper) {
     case 0: if ((cart->prg_size != 16384 && cart->prg_size != 32768) || cart->chr_size != 8192) return NULL; break;
-    case 1: case 2: case 3: case 7: break;
+    case 1: case 2: case 3: case 4: case 7: break;
     default: return NULL;
     }
 
+    if (cart->pack) nrt_prg_unpack(cart->pack);
     nrt_machine *m = (nrt_machine *)storage;
     memset(m, 0, sizeof(*m));
     m->frame = frame;
@@ -121,7 +180,8 @@ uint64_t nrt_rom_hash(const nrt_cart *cart)
     const uint32_t sizes[3] = { cart->prg_size, cart->chr_size, cart->mapper };
     for (int i = 0; i < 3; ++i)
         for (int b = 0; b < 4; ++b) { h ^= (uint8_t)(sizes[i] >> (8 * b)); h *= 1099511628211ULL; }
-    for (uint32_t i = 0; i < cart->prg_size; ++i) { h ^= cart->prg[i]; h *= 1099511628211ULL; }
+    if (!cart->pack)   // a split cart holds only part of the PRG: it is identified by its sizes, mapper and CHR
+        for (uint32_t i = 0; i < cart->prg_size; ++i) { h ^= cart->prg[i]; h *= 1099511628211ULL; }
     for (uint32_t i = 0; i < cart->chr_size; ++i) { h ^= cart->chr[i]; h *= 1099511628211ULL; }
     return h;
 }
@@ -242,7 +302,7 @@ void nrt_get_state(const nrt_machine *m, nrt_state *s)
     s->io[2] = c.joy_fc_readbit[0];  s->io[3] = c.joy_fc_readbit[1];
     s->io[4] = c.last_strobe;
     s->irq[0] = c.nmi_state;
-    s->irq[1] = a.irq_line() ? 1 : 0;
+    s->irq[1] = (a.irq_line() || m->map.irq_line) ? 1 : 0;
     s->irq[2] = c.jammed ? 1 : 0;
 }
 
@@ -267,6 +327,8 @@ void nrt_get_mapper_state(const nrt_machine *m, uint8_t out[16])
     memcpy(out, m->map.reg, 8);
     out[8] = m->map.shift;
     out[9] = m->map.count;
+    out[10] = m->map.mmc3_cmd;  out[11] = m->map.irq_latch;  out[12] = m->map.irq_count;
+    out[13] = (uint8_t)(m->map.irq_enable | (m->map.irq_reload << 1) | (m->map.irq_line ? 4 : 0));
 }
 
 int nrt_current_scanline(const nrt_machine *m) { return m->cur_scanline; }
@@ -288,6 +350,10 @@ void nrt_logical_nametables(const nrt_machine *m, uint8_t out[0x1000])
         out[i] = m->ppu.nt[m->ppu.nt_index((uint16_t)(0x2000 + i))];
 }
 
-uint8_t nrt_cpu_peek(const nrt_machine *m, uint16_t addr) { return m->cpu.rd8(addr); }
+// A debugger view: it must not count as the program reading the byte (nrt_prg_track).
+uint8_t nrt_cpu_peek(const nrt_machine *m, uint16_t addr)
+{
+    return addr >= 0x8000 ? m->map.prg[m->map.prg_offset(addr)] : m->cpu.rd8(addr);
+}
 
 }  // extern "C"

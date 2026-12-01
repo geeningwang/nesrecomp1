@@ -27,6 +27,35 @@ extern "C" {
 
 typedef struct nrt_machine nrt_machine;
 
+/* A PRG image that holds only the bytes the game reads (see doc/code_data_split.md). The generated code carries every
+ * opcode and operand as a constant, so the ROM's code bytes are not needed; what remains is data, stored as named
+ * regions (one array per run of kept bytes, named after the assembler label it lies in).
+ * nrt_prg_unpack() fills `image` (prg_size bytes of writable storage) with NRT_PRG_POISON and copies the regions in. */
+#define NRT_PRG_POISON 0xFF
+typedef struct nrt_prg_region {
+    uint32_t       offset;    /* physical PRG offset */
+    uint32_t       size;
+    const uint8_t *bytes;
+    const char    *name;      /* assembler label (+ offset), for humans and traps */
+} nrt_prg_region;
+/* A ROM word that holds the address of translated code (a jump table entry, a handler pointer). It is code, not data: the
+ * generated code lists it next to the function it refers to, and nrt_prg_unpack() writes the address (little endian). */
+typedef struct nrt_code_ptr {
+    uint32_t       offset;    /* physical PRG offset of the word */
+    uint16_t       address;   /* the value stored: the target's CPU address, or one less for an RTS table */
+    const char    *name;      /* "label -> target label" */
+    const void    *target;    /* the translated function (nrt_insn_fn) at that address */
+} nrt_code_ptr;
+typedef struct nrt_prg_pack {
+    uint8_t              *image;
+    uint32_t              prg_size;
+    uint32_t              region_count;
+    const nrt_prg_region *regions;
+    uint32_t              code_ptr_count;
+    const nrt_code_ptr   *code_ptrs;
+} nrt_prg_pack;
+void nrt_prg_unpack(const nrt_prg_pack *pack);
+
 /* Immutable ROM views. The memory must outlive the machine. */
 typedef struct nrt_cart {
     const uint8_t *prg;       /* PRG ROM, a multiple of 16384 bytes, up to 512 KB (a lone 16 KB image is mirrored) */
@@ -34,8 +63,9 @@ typedef struct nrt_cart {
     const uint8_t *chr;       /* CHR ROM, a multiple of 8192 bytes, or NULL with chr_size 0 for 8 KB of CHR RAM */
     uint32_t       chr_size;
     uint8_t        vertical_mirroring;   /* the header's fixed mirroring (mappers with control of their own override it) */
-    uint8_t        mapper;               /* iNES mapper number: 0, 1 (MMC1), 2 (UxROM), 3 (CNROM) or 7 (AxROM) */
+    uint8_t        mapper;               /* iNES mapper number: 0, 1 (MMC1), 2 (UxROM), 3 (CNROM), 4 (MMC3) or 7 (AxROM) */
     uint8_t        battery;              /* work RAM at $6000-$7FFF is battery backed */
+    const nrt_prg_pack *pack;            /* NULL for a full image; otherwise prg is pack->image and nrt_machine_init() unpacks it */
 } nrt_cart;
 
 /* Attached controllers. Pad bits: A=1 B=2 Select=4 Start=8 Up=0x10 Down=0x20 Left=0x40 Right=0x80. */
@@ -111,6 +141,13 @@ typedef struct nrt_exec_stats {
 } nrt_exec_stats;
 void nrt_get_exec_stats(const nrt_machine *m, nrt_exec_stats *out);
 int  nrt_has_code(const nrt_machine *m, uint16_t pc);   /* nonzero if a generated function would run at pc */
+
+/* Debug aid for the code/data split. `flags` is prg_size bytes owned by the caller: on entry bit 0 says the byte is
+ * present in the cart; the runtime sets bit 1 on every read of the byte (data reads, interpreted fetches, DMC) and
+ * counts the reads of absent bytes. nrt_prg_flags_init() sets bit 0 from a pack (all bits for a full image: pass NULL). */
+void     nrt_prg_flags_init(uint8_t *flags, uint32_t prg_size, const nrt_prg_pack *pack);
+void     nrt_prg_track(nrt_machine *m, uint8_t *flags);
+uint32_t nrt_prg_absent_reads(const nrt_machine *m);
 
 /* Test hook: continue at pc with the power-on registers of the nestest start state (P=$24, S=$FD). */
 void nrt_debug_set_pc(nrt_machine *m, uint16_t pc);

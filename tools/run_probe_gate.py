@@ -3,7 +3,7 @@
 
     python tools/run_probe_gate.py --nes1-repo DIR --emulator nrt_test.exe --probes DIR --work OUT [--frames 90]
 
-*_reset probes also get a NESINPUT replay with soft reset, power cycle, and both together.
+*_reset* probes also get a NESINPUT replay with soft reset, power cycle, and both together.
 Exit code is nonzero unless every probe matches.
 """
 import argparse
@@ -44,7 +44,7 @@ def main():
         command = [sys.executable, str(repo / "tool" / "find_divergence.py"), "--nes1", args.emulator,
                    "--fceux", str(fceux), "--rom", str(rom), "--frames", str(args.frames),
                    "--work", str(out / "div"), "--level", "scanline"]
-        if rom.stem.endswith("_reset"):
+        if "_reset" in rom.stem:
             replay = out / "replay.in"
             write_replay(rom, replay, args.frames)
             command += ["--input", str(replay)]

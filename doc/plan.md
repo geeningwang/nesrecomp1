@@ -520,6 +520,7 @@ Within the body, accesses to PPU registers call `nrt_ppu_sync(cycle_now)` the sa
 ### 6.6 Data and assets
 * PRG as `const uint8_t prg[]` (read by `RD` for tables and data), CHR as `const uint8_t chr[]`. CHR-RAM games get a RAM array. Palette, nametable, OAM, PRG-RAM are runtime-owned RAM.
 * **Asset separation (for section 12):** `generated/<g>/code/*.c` (derived from game code) is separate from `generated/<g>/assets/{prg,chr}.c` (pure data). A later "bring your own ROM" build can generate only the assets locally.
+* **Status: code/data split.** The executable can now be built without a ROM image: the code is translated, code addresses and tiny constants live in the code file, and only the data blocks the game reads are kept, as named arrays ([code_data_split.md](code_data_split.md)). The method for discovering, classifying and understanding every data block of a ROM, to be repeated on the other games, is in [data_block_discovery.md](data_block_discovery.md). Done and gated on Mappy only (NROM, two movies); banked mappers and the other 25 games are next, and the desktop and web players have not been built against a split cart yet.
 
 ### 6.7 Build modes
 | Mode | Hook | Use |

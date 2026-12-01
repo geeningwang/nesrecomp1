@@ -44,6 +44,22 @@ cmake -DNRT_GAMES="mappy;tennis" ...                       # or ALL: builds nrt_
 nrt_native game.nes --dump OUT --frames 3000 --digest ...  # same command line as nes1/FCEUX; writes OUT/coverage.txt
 python tools/coverage_report.py DIR                        # generated vs interpreted, missed PCs
 ```
+Split build (no ROM image in the executable; design in [code_data_split.md](code_data_split.md), method in
+[data_block_discovery.md](data_block_discovery.md)):
+```
+python tools/gen_insn.py --game "Mappy" --all-code          # full image, every assembled instruction translated
+NRT_PRG_READSET=rs.bin NRT_INDEX_PROFILE=p.txt nrt_native game.nes --dump OUT ...   # per movie: PRG bytes read, index profile (merged)
+python tools/gen_insn.py --game "Mappy" --read-set rs.bin --rules 1,2,3,4            # split image: code file + named data arrays
+    --inline-max 4        # blocks of <= 4 bytes read at one fixed address become constants in the code (0 = off)
+    --index-mode extent   # indexed reads keep the label extent narrowed by the index analysis ("full": 256 bytes from the base)
+NRT_PRG_CHECK=1 nrt_native game.nes ...                     # exit 3 when the split cart is asked for a byte it lacks
+python tools/split_gate.py --game "Mappy" [--rules "1;1,2;1,2,3;1,2,3,4"] [--reuse] [--clean]
+python tools/block_report.py --game "Mappy" --profile p.txt --out report.md           # every data block: readers, index range, size
+```
+`split_gate.py` runs the chain for one game (all-code build, replay of every movie, split build and check for each rule prefix) and
+keeps its folders so that `--reuse` recompiles only what changed. The split image also reads `games/<slug>/blocks.json` (hand
+decisions, families, font) and uses `tools/split_rules.py`, `tools/index_range.py` and `tools/block_decode.py`.
+
 `NRT_NO_CODE=1` runs the same executable interpreter-only. Generated sources are build artefacts under
 `generated/` and are never committed.
 

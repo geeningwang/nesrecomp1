@@ -83,3 +83,20 @@ The Linux build-and-compare procedure that produced the numbers in `doc/runtime.
 Clang and Clang+ASan/UBSan (`cmake -G Ninja -DNES1_DIR=<nes1 checkout>`), run it on the 23 suite ROMs and one
 replay with `--frames 3000 --digest --dump-frames all`, and `cmp` each `digest.txt` against the file produced by
 the MSVC build on the Windows VM.
+
+## Code/data split gate on the Linux VM
+
+`tools/split_gate.py` runs on the Linux VM (4 cores, gcc, cmake). It needs `out/<slug>/game.nes` and `game.dbg` (built on the Windows
+VM and copied over, as for the other gates), `deps/disassembly/<Game>/_misc/*.fm2` and `*.cdl`, and `deps/nes1/common`, `deps/nes1/tool/*.py`.
+Sources are copied with a tar of `CMakeLists.txt runtime tools tests platform doc games/<slug>/blocks.json`; the work folder is
+`~/split/split_work/<slug>`.
+
+* A full run for one NROM game takes about 8 minutes: the all-code build (about 3 minutes, the generated C is 10 MB per game), the
+  movie replays with read-set and index recording, the first split build (about 3 minutes) and the checks (about 4 minutes).
+* `--reuse` keeps the full build, the read sets and the full-build dumps: a change that touches only names, comments or data
+  recompiles one small file and takes under 2 minutes (the generator rewrites `nrt_game_code.c` only when its content changes).
+  A change to the generated functions (constants, code pointers, the analysis) recompiles the code file, about 3 minutes.
+* `--clean` deletes the build folders and dumps when the run ends; by default they are kept.
+* The Linux VM's disk is large enough for this (11 GB used of 49 GB with the work folders of one game); on the Windows VM the gate
+  is not used.
+

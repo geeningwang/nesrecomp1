@@ -298,7 +298,7 @@ void Cpu::power()
 	ra = rx = ry = 0;
 	for (int i = 0; i < 0x800; ++i)
 		ram[i] = (i & 0x04) ? 0xFF : 0x00;
-	if (map->id == 1) memset(wram, 0, sizeof(wram));   // FCEUX re-initialises MMC1 work RAM on power, battery or not (m1_reset)
+	if (map->id == 1 || map->id == 4) memset(wram, 0, sizeof(wram));   // FCEUX re-initialises MMC1/MMC3 work RAM on power, battery or not (m1_reset, m4_reset_b)
 	cycle = 0;
 	apu_cycle = 0;
 	memset(pads, 0, sizeof(pads));

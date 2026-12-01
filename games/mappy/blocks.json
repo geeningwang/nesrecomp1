@@ -1,0 +1,385 @@
+{
+  "_about": "Hand-reviewed data blocks (tools/gen_insn.py reads 'size'; tools/block_report.py prints 'meaning' and 'evidence'). A block not listed here is the assembler label's extent (label to the next label). Only listed blocks can have a size different from that.",
+  "tbl_C000": {
+    "size": 256,
+    "meaning": "Not a table: the 49-byte copyright string at the start of the ROM, followed by code. sub_DEA6 reads ROM at $C000 + frame counter as a cheap pseudo-random bit source.",
+    "evidence": "bank_FF.asm:5686-5688 'LDX ram_frm_cnt / LDA tbl_C000,X / LSR / BCC': ram_frm_cnt is incremented once per frame (INC at $C0C7) as an 8-bit value, so all of $C000-$C0FF is read; only bit 0 of each byte is used (LSR then carry), hence the code bytes in it keep one bit.",
+    "tag": "random_bits",
+    "summary": "copyright text area read as a random-bit source (frame counter index, bit 0 only)"
+  },
+  "tbl_C356": {
+    "size": 38,
+    "meaning": "Jump table of 19 object animation handlers (code addresses), used with JMP (ram_001C_t05_jmp).",
+    "evidence": "bank_FF.asm:640-647: the handler number is the object byte AND $FE, so the index is 2*n; 19 handlers fill the 38 bytes up to the next label. The index range analysis cannot see the bound (it comes from object data in RAM).",
+    "tag": "object_anim_jump_table",
+    "summary": "jump table of 19 object animation handlers"
+  },
+  "tbl_CDBF_round_attributes": {
+    "size": 64,
+    "meaning": "Per-round attributes: 16 rounds of 4 bytes (bonus-round flag and three indexes).",
+    "evidence": "bank_FF.asm:4345-4351: ram_p1_current_round is wrapped with AND #$0F, and the reader uses round*4 (ASL, ASL, TAX), so 16 rounds * 4 = 64 bytes.",
+    "summary": "16 rounds x 4 bytes of per-round attributes"
+  },
+  "tbl_F853_sound_data": {
+    "size": 50,
+    "meaning": "Sound effect table: 25 pointers (sound ids $00-$18) to the sound data streams of each effect.",
+    "evidence": "bank_FF.asm:10116-10120: the reader does 'ASL / TAX / LDA tbl_F853_sound_data,X / LDA tbl_F853_sound_data + $01,X' with ram_00F4_se the sound id (ids $13 and $14 are skipped); the .word entries run from _off006_FE86_00 to _off006_FF0D_18 (25 words = 50 bytes) across several labels, so the label extent (38) is too short. The movies reached byte 48/49.",
+    "tag": "sound_id_pointers",
+    "summary": "25 pointers to sound effect data, indexed by sound id * 2"
+  },
+  "tbl_C123_spr_T": {
+    "size": 5,
+    "tag": "pause_text",
+    "summary": "sprite tiles of the letters P A U S E, drawn blinking while the game is paused",
+    "meaning": "Sprite tiles $D0 $D2 $DC $CF $D4 = the letters P, A, U, S, E (checked by rendering the tiles from the CHR sprite table at $1000). sub_C0D0 runs once per frame from the main loop; when the pause flag ram_0023_flag is set it draws five sprites at X = $68, $70, ... (step 8), Y = $67 (hidden with $F7 every 16th frame: it blinks), attribute 2, one tile per sprite from this table.",
+    "evidence": "bank_FF.asm:152-186 (sub_C0D0 loop bra_C0F0_loop: 'LDA tbl_C123_spr_T,Y / INY' five times until CPX #$14). The movies read indexes 0-4 (480 reads). The index analysis cannot bound Y because the loop ends on a compare of X."
+  },
+  "tbl_C258": {
+    "size": 4,
+    "tag": "dpad_horizontal_direction",
+    "summary": "joypad left/right bits -> signed horizontal direction: 0 none, $FF left, $01 right, 0 both",
+    "meaning": "Lookup used by sub_C1C9_read_joy_regs: index = (buttons & $0F) >> 2, i.e. the two left/right bits, 0..3. The result is stored in ram_btn_Dpad as a signed horizontal direction: index 0 (neither) = $00, 1 (left) = $FF (-1), 2 (right) = $01 (+1), 3 (both pressed) = $00. The disassembly marks entry 3 'garbage?', but the index analysis allows it, so it is kept.",
+    "evidence": "bank_FF.asm:371-380: 'LDA ram_0010_t10_buttons,X / AND #$0F / LSR / LSR / TAX / LDA tbl_C258,X / ... STA ram_btn_Dpad'. AND #$0F then two LSR bounds the index to 0-3 (4 bytes = the label extent). The movies read indexes 0-2 (17,931 executions)."
+  },
+  "_families": [
+    {
+      "parents": [
+        "tbl_CB8A_sprite_data",
+        "tbl_CB97_sprite_data",
+        "tbl_CBA6_sprite_data"
+      ],
+      "tag": "sprite_group",
+      "parent_tag": "sprite_group_address",
+      "summary": "sprite group: X (word), Y, sprite count, then the sprites",
+      "parent_summary": "address of a sprite group (X, Y, count, sprites)"
+    },
+    {
+      "parents": [
+        "tbl_CC41"
+      ],
+      "tag": "ppu_text_list",
+      "parent_tag": "ppu_text_list_pointers",
+      "summary": "screen draw list read by the CC15/CF69 loop: entries of (tile count, PPU address low, high, tiles), 0 ends the list",
+      "parent_summary": "pointers to screen draw lists (text and tiles at fixed PPU addresses), indexed by list number * 2",
+      "decoder": "ppu_text"
+    },
+    {
+      "parents": [
+        "tbl_D185"
+      ],
+      "tag": "ppu_tile_group_list",
+      "parent_tag": "ppu_tile_group_list_pointers",
+      "transitive": true,
+      "summary": "nested draw list read by sub_D126: (count, pointer to a tile group, then PPU addresses to draw it at); the groups are the off_D3xx blocks",
+      "parent_summary": "pointers to nested draw lists (tile groups placed at several PPU addresses)"
+    },
+    {
+      "parents": [
+        "tbl_D640",
+        "tbl_D7AD"
+      ],
+      "tag": "ppu_block_list",
+      "parent_tag": "ppu_block_list_pointers",
+      "summary": "PPU block copied to the PPU buffer by sub_D5D9 / loc_D77A: PPU address, size, then the data",
+      "parent_summary": "pointers to PPU blocks (screen text and tiles with their own PPU address)",
+      "decoder": "ppu_block"
+    },
+    {
+      "parents": [
+        "tbl_E569",
+        "tbl_E7B9",
+        "tbl_EC4F",
+        "tbl_F128_platform_tiles",
+        "tbl_F263",
+        "tbl_F277"
+      ],
+      "tag": "object_tile_strip",
+      "parent_tag": "object_tile_strip_pointers",
+      "summary": "tile strip written at an object's own PPU address through loc_C6FB_write_data_to_buffer (counter, tiles, 0 ends)",
+      "parent_summary": "pointers to tile strips an object draws at its PPU position, indexed by state * 2",
+      "decoder": "tile_strip"
+    },
+    {
+      "parents": [
+        "tbl_CF08"
+      ],
+      "tag": "ppu_buffer_data",
+      "parent_tag": "ppu_write_commands",
+      "summary": "data written to the PPU buffer by loc_C6FB at the address held in the command (sub_CECD)",
+      "parent_summary": "4-byte commands: PPU address (low, high) and a pointer to the data to write"
+    },
+    {
+      "parents": [
+        "tbl_E4F1",
+        "tbl_E798",
+        "tbl_EAFC"
+      ],
+      "tag": "round_layout",
+      "parent_tag": "round_layout_pointers",
+      "summary": "per-round layout records (counter * 8 entries) read by sub_E35B / sub_E5C5 / sub_E862 (record fields not decoded yet)",
+      "parent_summary": "pointers to per-round layout records"
+    },
+    {
+      "parents": [
+        "tbl_D536"
+      ],
+      "tag": "counter_descriptor",
+      "parent_tag": "counter_descriptor_pointers",
+      "summary": "4-byte descriptor for sub_D4E5_increase_counter (counter address and what to add)",
+      "parent_summary": "pointers to counter descriptors"
+    },
+    {
+      "parents": [
+        "tbl_F853_sound_data",
+        "tbl_F879_13",
+        "tbl_F87B_14"
+      ],
+      "tag": "sound_stream",
+      "parent_tag": "sound_stream_pointers",
+      "transitive": true,
+      "summary": "sound command stream played by sub_F4F1_update_sound_engine",
+      "parent_summary": "pointers to sound command streams, indexed by sound id * 2",
+      "decoder": "sound_label"
+    },
+    {
+      "parents": [],
+      "members_regex": "^(off_F[0-9A-F]_F|_off006_|tbl__F)",
+      "tag": "sound_stream",
+      "summary": "sound command stream played by sub_F4F1_update_sound_engine (command bytes $F0-$F9 followed by their arguments)",
+      "decoder": "sound_label"
+    },
+    {
+      "parents": [
+        "tbl_CFA6"
+      ],
+      "tag": "ppu_rle_pattern",
+      "parent_tag": "ppu_rle_pattern_pointers",
+      "decoder": "ppu_rle",
+      "summary": "run-length tile pattern read by sub_CF69: (repeat, PPU address, then (run, tile) pairs, 0), 0 ends the list",
+      "parent_summary": "pointers to run-length tile patterns (frames and filled rectangles at fixed PPU addresses)"
+    }
+  ],
+  "tbl_C455": {
+    "tag": "oam_slot_xor_by_frame",
+    "summary": "XOR masks (a permutation of $00-$F0) applied to the OAM slot when the sprite list is long, rotating which sprites drop out",
+    "meaning": "16 values, a permutation of $00,$10,...,$F0. sub_C415_write_spr_data (writes one sprite into the OAM buffer) XORs the OAM index with tbl_C455[frame counter & $0F] once the index reaches $34, so over the NES sprite limits the sprites that get dropped rotate each frame (flicker instead of vanishing).",
+    "evidence": "bank_FF.asm: defined at line 891; read at line 866"
+  },
+  "tbl_C47C_spr_A": {
+    "tag": "sprite_attribute_by_object_type",
+    "summary": "sprite attribute (palette/flip) byte per object type: 0, 2, 2, 1",
+    "meaning": "sub_C3B4_get_spr_A loads the object's type (con_obj_type) and returns this attribute for its sprites.",
+    "evidence": "bank_FF.asm: defined at line 938; read at line 720"
+  },
+  "tbl_C480_spr_T": {
+    "tag": "sprite_tile_by_object_frame",
+    "summary": "first sprite tile number for each object animation frame (40 entries)",
+    "meaning": "Indexed by the frame/state index in X at loc_C3D1 and stored as spr_T_1 for the sprite writer; the second tile of a 2-sprite object comes from tbl_C573.",
+    "evidence": "bank_FF.asm: defined at line 946; read at line 751 (index comes from the caller; label extent kept)"
+  },
+  "tbl_C573": {
+    "tag": "sprite_second_tile",
+    "summary": "tile number of the extra sprite of an object frame (0 = none), 48 entries",
+    "meaning": "sub_C563 reads tbl_C573[X]; a zero entry is skipped, otherwise the sprite is written with sub_C415_write_spr_data.",
+    "evidence": "bank_FF.asm: defined at line 1154; read at line 1142"
+  },
+  "tbl_CBED_ppu_addr": {
+    "tag": "logo_row_ppu_addresses",
+    "summary": "PPU addresses $2107, $2127, $2147, $2167: the four rows of the MAPPY logo",
+    "meaning": "Four little-endian words. sub_CBB1 sets PPU address to each (STA $2006 twice) and writes tiles $B0... ('tiles for MAPPY at the logo').",
+    "evidence": "bank_FF.asm: defined at line 2236; read at lines 2218, 2220"
+  },
+  "tbl_CD39_obj_data": {
+    "tag": "object1_initial_data",
+    "summary": "5 bytes copied into object 1's data block at +$90",
+    "meaning": "sub_CD2B copies tbl_CD39_obj_data[0..4] into ram_obj_1_data + con_ofs_obj + $90.",
+    "evidence": "bank_FF.asm: defined at line 2413; read at line 2404"
+  },
+  "tbl_D838_player_data": {
+    "tag": "player_data_template_1",
+    "summary": "7-byte record copied into the player's object data (variant 1)",
+    "meaning": "sub_D7F1_write_player_data___1 copies 7 bytes into the player object record.",
+    "evidence": "bank_FF.asm: defined at line 4623; read at line 4573"
+  },
+  "tbl_D83F_player_data": {
+    "tag": "player_data_template_2",
+    "summary": "7-byte record copied into the player's object data (variant 2)",
+    "meaning": "sub_D80B_write_player_data___2 copies 7 bytes into the player object record.",
+    "evidence": "bank_FF.asm: defined at line 4634; read at line 4592"
+  },
+  "tbl_D8D3_obj_data": {
+    "tag": "object1_initial_data_2",
+    "summary": "5 bytes copied into object 1's data block at +$10",
+    "meaning": "sub_D8C0 copies tbl_D8D3_obj_data[0..4] into ram_obj_1_data + con_ofs_obj + $10.",
+    "evidence": "bank_FF.asm: defined at line 4734; read at line 4723"
+  },
+  "tbl_DB34": {
+    "tag": "score_entry_offset_by_cat_type",
+    "summary": "byte offsets $44, $44, $08 into the score-points tables, one per cat type",
+    "meaning": "loc_DB2A loads Y = tbl_DB34[type-1] and jumps to loc_D4CA, which adds the 4-byte score entry at tbl_D563 + Y to player 1's score.",
+    "evidence": "bank_FF.asm: defined at line 5116; read at line 5111"
+  },
+  "tbl_D536": {
+    "tag": "counter_descriptor_pointers",
+    "summary": "pointers to the descriptors that sub_D4E5_increase_counter uses to bump a counter",
+    "meaning": "Seven pointers to 4-byte descriptors (counter address, ...), indexed by Y.",
+    "evidence": "bank_FF.asm: defined at line 3902; read at lines 3845, 3847"
+  },
+  "tbl_D563": {
+    "tag": "score_points_bcd",
+    "summary": "score amounts added by sub_D4CA / loc_D502: 4 BCD bytes per entry",
+    "meaning": "sub_D4CA computes tbl_D561 (pointer to this table) + Y and adds the 4 bytes to the score; tbl_DB34 supplies Y.",
+    "evidence": "bank_FF.asm: defined at line 3981; read at line none found (used through a pointer) (tentative: the entry layout is read from the .byte comments)"
+  },
+  "tbl_E010_ppu_address_offset": {
+    "tag": "ppu_x_offset_by_index",
+    "summary": "8 small offsets added to an object's X when computing its PPU address",
+    "meaning": "Indexed by X at $DFD2 ('ADC tbl_E010_ppu_address_offset,X' then ASL x3).",
+    "evidence": "bank_FF.asm: defined at line 5908; read at lines 5868, 5880"
+  },
+  "tbl_E332_small_cat_data": {
+    "tag": "fat_cat_object_data",
+    "summary": "7-byte record copied into object 1's data +$20 when the fat cat object is created",
+    "meaning": "Copied at $E321 right after 'create fat cat object'.",
+    "evidence": "bank_FF.asm: defined at line 6442; read at line 6430"
+  },
+  "tbl_E4CD": {
+    "tag": "object5_vertical_motion",
+    "summary": "16-bit signed vertical steps ($FE40, $FE80, ..., $FF00, ...) for object 5",
+    "meaning": "Read as low/high byte pairs by tbl_E4CD, tbl_E4CD+1 and added to object 5's Y position: looks like a bounce/jump arc. The arc interpretation is from the values, not traced further.",
+    "evidence": "bank_FF.asm: defined at line 6725; read at lines 6671, 6676, 6706 (tentative)"
+  },
+  "tbl_E4E1_index": {
+    "tag": "round_layout_index",
+    "summary": "per-round byte offset into tbl_E4F1 (16 rounds)",
+    "meaning": "sub_E35B: X = current round, Y = tbl_E4E1_index[X], then the layout pointer is tbl_E4F1[Y].",
+    "evidence": "bank_FF.asm: defined at line 6742; read at line 6476"
+  },
+  "tbl_E4F1": {
+    "tag": "round_layout_pointers",
+    "summary": "7 pointers to per-round layout data (items placed in the round)",
+    "meaning": "Indexed by tbl_E4E1_index[round].",
+    "evidence": "bank_FF.asm: defined at line 6763; read at lines 6477, 6479"
+  },
+  "tbl_E537_ppu_addr": {
+    "tag": "ppu_positions_object5",
+    "summary": "25 PPU addresses (words) that object 5 can be drawn at, indexed by its ppu index",
+    "meaning": "sub_E35B stores the index in ram_obj_5_ppu_index and reads the address from here.",
+    "evidence": "bank_FF.asm: defined at line 6859; read at lines 6497, 6499, 6608"
+  },
+  "tbl_E7A5_ppu_address": {
+    "tag": "ppu_positions_object6",
+    "summary": "10 PPU addresses (words) that object 6 can be drawn at, indexed by its index",
+    "meaning": "sub_E5C5 stores the index in ram_obj_6_index and reads the address from here.",
+    "evidence": "bank_FF.asm: defined at line 7276; read at lines 7009, 7011, 7219"
+  },
+  "tbl_EF2F_bell_data": {
+    "tag": "bell_object_data",
+    "summary": "16-byte record copied into object 3's data when the bells appear",
+    "meaning": "Copied at $EF24 once the bell condition is met.",
+    "evidence": "bank_FF.asm: defined at line 8676; read at line 8666"
+  },
+  "tbl_F041_ppu_addr": {
+    "tag": "platform_ppu_addresses",
+    "summary": "PPU addresses of the platforms that blink (object 4)",
+    "meaning": "sub_F013_prepare_data copies lo/hi into ram_obj_4_2006_lo/hi.",
+    "evidence": "bank_FF.asm: defined at line 8852; read at lines 8830, 8834"
+  },
+  "tbl_F3AA_hurry_text_data": {
+    "tag": "hurry_text_object_data",
+    "summary": "8-byte record copied into object 1's data +$90 when the HURRY UP text starts",
+    "meaning": "Copied at $F318.",
+    "evidence": "bank_FF.asm: defined at line 9446; read at line 9358"
+  },
+  "tbl_F3DF_round_data": {
+    "tag": "round_parameters",
+    "summary": "per-round parameter bytes copied to RAM $0063-$0068 (192 bytes)",
+    "meaning": "Indexed by the round counter; six bytes per round are copied into ram_range_0063_0068.",
+    "evidence": "bank_FF.asm: defined at line 9493; read at line 9483 (entry size inferred from the 6-byte copy)"
+  },
+  "tbl_F83B": {
+    "tag": "apu_note_periods",
+    "summary": "APU timer periods of the notes ($07F2, $0780, $0714, ...): the note frequency table",
+    "meaning": "Indexed by (note & $F8) >> 2; the sound engine writes the pair to the APU period registers.",
+    "evidence": "bank_FF.asm: defined at line 10171; read at lines 9801, 9803"
+  },
+  "tbl_F885": {
+    "tag": "sound_id_flags",
+    "summary": "one flag byte per sound id (0/1), tested by the sound engine",
+    "meaning": "Indexed by ram_00F4_se (the current sound id).",
+    "evidence": "bank_FF.asm: defined at line 10243; read at line 9698 (meaning of the flag not traced)"
+  },
+  "tbl_F89E": {
+    "tag": "sound_state_init",
+    "summary": "initial values copied into the sound state RAM at $06E2",
+    "meaning": "Copied by a loop at $F4E6 (25 bytes).",
+    "evidence": "bank_FF.asm: defined at line 10273; read at line 9584"
+  },
+  "tbl_FFE1": {
+    "tag": "sequence_by_counter_003D",
+    "summary": "byte sequence read with ram_003D as the index, no zero inside",
+    "meaning": "D9D3: LDA tbl_FFE1,X after a countdown in ram_003C; what the values drive is not traced yet.",
+    "evidence": "bank_FF.asm: defined at line 12151; read at lines 4889, 4896 (tentative)"
+  },
+  "off_D560": {
+    "tag": "score_points_bcd",
+    "summary": "score amount entry (BCD digits) added to the score by the counter descriptors"
+  },
+  "off_D567": {
+    "tag": "score_points_bcd",
+    "summary": "score amount entries (BCD digits)"
+  },
+  "tbl_F281_balloons_positions": {
+    "tag": "balloon_positions_pointers",
+    "summary": "pointers to the PPU-address lists where balloons are placed",
+    "meaning": "Read through sub_F13A (tbl_F281_balloons_positions - 2,Y and - 1,Y) in the balloon handler.",
+    "evidence": "bank_FF.asm:9032-9034"
+  },
+  "_off005_F289_02": {
+    "tag": "balloon_positions",
+    "summary": "list of PPU addresses (words) for balloons: counter * 8 entries, then words like $24D5, $2655"
+  },
+  "_off005_F2A8_04": {
+    "tag": "balloon_positions",
+    "summary": "list of PPU addresses (words) for balloons"
+  },
+  "bra_E400_loop": {
+    "tag": "read_through_pointer",
+    "summary": "code bytes that the PPU buffer writer (loc_C6FB) read through a data pointer in the movies; the pointer's strip overlaps code, not traced further"
+  },
+  "bra_EA00": {
+    "tag": "read_through_pointer",
+    "summary": "code bytes that the PPU buffer writer (loc_C6FB) read through a data pointer in the movies; the pointer's strip overlaps code, not traced further"
+  },
+  "sub_EA05": {
+    "tag": "read_through_pointer",
+    "summary": "code bytes that the PPU buffer writer (loc_C6FB) read through a data pointer in the movies; the pointer's strip overlaps code, not traced further"
+  },
+  "sub_F0F0": {
+    "tag": "read_through_pointer",
+    "summary": "code bytes that the PPU buffer writer (loc_C6FB) read through a data pointer in the movies; the pointer's strip overlaps code, not traced further"
+  },
+  "bra_F4FB": {
+    "tag": "read_through_pointer",
+    "summary": "code bytes that the PPU buffer writer (loc_C6FB) read through a data pointer in the movies; the pointer's strip overlaps code, not traced further"
+  },
+  "_font": {
+    "about": "background tile -> character, read off the CHR tiles with tools/render_tiles.py (tile 0 blank, 1-10 digits 0-9, 11-36 letters A-Z); $A0-$A7 are the HI-SCORE letters",
+    "ranges": [
+      [
+        0,
+        " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+      ]
+    ],
+    "tiles": {
+      "A0": "H",
+      "A1": "I",
+      "A2": "-",
+      "A3": "S",
+      "A4": "C",
+      "A5": "O",
+      "A6": "R",
+      "A7": "E"
+    }
+  }
+}

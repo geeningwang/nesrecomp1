@@ -15,13 +15,15 @@ struct Cpu;
 struct Ppu;
 struct Apu;
 
-// Cartridge board: bank windows and the register logic of mappers 0, 1, 2, 3 and 7. The CPU sees PRG through four
+// Cartridge board: bank windows and the register logic of mappers 0, 1, 2, 3, 4 and 7. The CPU sees PRG through four
 // 8 KB windows, the PPU sees CHR through eight 1 KB windows, and the four logical nametables map onto the two
 // physical 1 KB pages of internal VRAM.
 struct Mapper {
     uint8_t        id;
     const uint8_t* prg;
     uint32_t       prg_size;
+    uint8_t*       prg_flags;     // optional per-byte tracking, see nrt_prg_track()
+    mutable uint32_t absent_reads;
     const uint8_t* chr_rom;       // NULL for CHR RAM
     uint32_t       chr_size;      // bytes of CHR ROM or RAM
     uint8_t*       chr_ram;       // 8 KB inside the machine, used when chr_rom is NULL
@@ -39,13 +41,29 @@ struct Mapper {
     uint8_t        shift, count;  // MMC1 serial port
     uint64_t       last_reset;    // CPU cycle of the last MMC1 reset-bit write
 
+    // MMC3 (mapper 4): bank select, mirroring register, and the scanline counter.
+    uint8_t        mmc3_cmd, mmc3_mirror, irq_latch, irq_count, irq_enable, irq_reload;
+    bool           irq_line;      // level of the cartridge's IRQ output
+    bool           has_hb;        // the board clocks a counter once per rendered line (hb())
+
     void init(const nrt_cart* cart, uint8_t* chr_ram_storage);
     void power();
     void reset();                 // the RESET button
     void line_update();
+    void hb();                    // MMC3: one scanline-counter clock (called by the scheduler where FCEUX calls GameHBIRQHook)
     bool wram_on() const { return has_wram && !(id == 1 && (reg[3] & 0x10)); }   // MMC1: PRG register bit 4 disables the RAM
     void write(uint16_t addr, uint8_t val, uint64_t cycle);
-    uint8_t prg_byte(uint16_t addr) const { return prg[prg_page[(addr >> 13) & 3] + (addr & 0x1FFF)]; }
+    uint8_t prg_byte(uint16_t addr) const
+    {
+        const uint32_t off = prg_page[(addr >> 13) & 3] + (addr & 0x1FFF);
+        if (prg_flags) note_read(off);
+        return prg[off];
+    }
+    void note_read(uint32_t off) const
+    {
+        if (!(prg_flags[off] & 1)) ++absent_reads;
+        prg_flags[off] |= 2;
+    }
     uint32_t prg_offset(uint16_t addr) const { return prg_page[(addr >> 13) & 3] + (addr & 0x1FFF); }
     uint8_t chr_byte(uint16_t addr) const
     {
@@ -65,6 +83,12 @@ private:
     void set_chr4(unsigned half, uint32_t bank);
     void set_mirroring(unsigned mode);                // 0 / 1 single screen, 2 vertical, 3 horizontal
     void mmc1_sync();
+    void mmc3_regs_reset();
+    void mmc3_sync_prg();
+    void mmc3_sync_chr();
+    void mmc3_write(uint16_t addr, uint8_t val);
+    void set_prg8(unsigned window, uint32_t bank);
+    void set_chr1(unsigned window, uint32_t bank);
 };
 
 // One length-counter channel: pulse 1, pulse 2, triangle, noise. Envelope, sweep and timer state only
@@ -258,7 +282,7 @@ struct Cpu : nrt_cpu_regs {
     bool nmi();
     void arm_delayed_nmi() { if (nmi_state == 0) nmi_state = 1; }
     bool take_pending_nmi();
-    bool irq_pending() const { return apu->irq_line() && !(rpi & 0x04) && !jammed; }
+    bool irq_pending() const { return (apu->irq_line() || map->irq_line) && !(rpi & 0x04) && !jammed; }
     void irq();
 
     uint8_t rd8(uint16_t a) const;      // side-effect free view of RAM / WRAM / PRG, 0 elsewhere
@@ -286,4 +310,6 @@ struct nrt_machine {
 
     void run_ppu(int dots);
     void run_frame();
+    bool counter_clock_wanted() const;
+    void scanline_counter_clock();
 };
