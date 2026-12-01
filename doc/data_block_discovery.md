@@ -1,7 +1,7 @@
 # Finding every data block in an NES ROM (method)
 
 This is the procedure that turned Mappy's 16 KB PRG into: translated code, a handful of constants and code pointers in the
-code file, and 210 named data arrays (4,476 bytes) in the data file, with the executable neither loading nor embedding a
+code file, and 247 named data arrays (5,491 bytes) in the data file, with the executable neither loading nor embedding a
 `.nes`. It is meant to be repeated on the other ROMs. [code_data_split.md](code_data_split.md) describes what the split build
 does with the result; this document is about **how the blocks are found, classified and understood**.
 
@@ -77,8 +77,12 @@ Replay every movie on the full build with
    that is only ever called by `JSR` with the register values of its call sites. If the index comes from memory, the whole
    label extent is kept. Direct reads (`LDA $xxxx`, `JMP ($xxxx)`) keep their 1 or 2 bytes.
 3. **Pointer reads.** A data label that any source line references other than by a read (`#<tbl`, `.word tbl`), transitively
-   through kept data. Inline data is kept only right after a `JSR` (arguments read through the return address). Bytes that a
-   translated instruction covers are code written as `.byte` (the `.byte $2C` BIT trick), not data.
+   through kept data. **A table that the other rules keep makes every block its words name live**, because with a variable
+   index any entry may be selected (without this, screens or sounds that no movie reaches were dropped; the report shows it as
+   `not kept`). Streams that the disassembly cut into several labels run on from one label into the next, so a family marked
+   `"adjacent": true` in `blocks.json` (Mappy's sound streams) keeps the block that follows a live block. Inline data is kept only
+   right after a `JSR` (arguments read through the return address). Bytes that a translated instruction covers are code written
+   as `.byte` (the `.byte $2C` BIT trick), not data.
 4. **Bit narrowing.** Where every reader of a byte is a known read site, only the bits that bit-liveness shows are used are
    kept (`LDA tbl,X / LSR / BCC` needs bit 0).
 
@@ -96,9 +100,11 @@ read dropped bytes. The static rules close the gap that can be proven statically
 
 ### Step 6. Write the block report and read the code **(per game)**
 
-`python tools/block_report.py --game NAME --profile profile.txt` lists every block: label, the comment above it, every reader
+`python tools/block_report.py --game NAME --profile profile.txt --read-set readset_union.bin` lists every block: label, the comment above it, every reader
 with its routine and the routine's comment, the analysed index set, the observed index range, the source of the index, and
-the size the evidence supports. It flags **REVIEW** where the movies read past the label extent.
+the size the evidence supports. It also gives the class the split build assigns (code pointer table, constant, data, `not kept`), and the
+array name and meaning from `blocks.json`, the families and the decoders. It flags **REVIEW** where the movies read past the label extent,
+and `not kept` for blocks the build drops (a block nobody reaches; check each one, it is where an unplayed path would break).
 
 What a person decides from it (for each block that is not obviously a label-sized table):
 
@@ -154,9 +160,11 @@ to and which bits are kept.
 | | bytes |
 |---|---|
 | PRG | 16,384 |
-| data file | 4,476 (27.3%), 210 arrays |
+| data file | 5,491 (33.5%), 247 arrays |
 | code pointers (code file, 78 words) | 156 |
 | constants folded into code | 15 |
+
+All 256 data blocks are accounted for: 7 code-pointer tables and 7 constants (no data arrays), 242 kept as data, 0 dropped.
 
 The movie read set alone was 3,949 bytes. A full 256-byte range for every indexed read would have kept 10,412 (63.5%). The
 gate passes for every rule prefix (the harness runs from the pack; the desktop and web players have not been built against a split cart yet).

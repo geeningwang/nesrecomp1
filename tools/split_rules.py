@@ -194,7 +194,7 @@ def _covered_by_rule2(lay, off):
     return mode in ("absolute", "absolute_x", "absolute_y") and mn not in STORES and mn not in ("JMP", "JSR")
 
 
-def rule3(lay, funcs=None):
+def rule3(lay, funcs=None, seeds=None, chain=()):
     """Bytes of data that source lines reference (directly or through other kept data) and inline data."""
     n = lay.n
     keep = bytearray(n)
@@ -222,16 +222,42 @@ def rule3(lay, funcs=None):
                 if o not in live:
                     live.add(o)
                     work.append(o)
-    while work:
-        o = work.pop()
-        e = extent(o)
-        for i in range(o, e):
-            keep[i] = 1
-        for i in range(o, e):
-            for o2 in ref_sites.get(i, ()):
-                if o2 not in live:
-                    live.add(o2)
-                    work.append(o2)
+    # A table that other rules keep (read with a variable index, so any entry may be used) makes every block its words name live,
+    # although the table's own bytes stay as rule 2 decided.
+    if seeds is not None:
+        for o in offs:
+            if lay.kind[o] in (DATA, BLOB) and o not in live and any(seeds[i] for i in range(o, extent(o))):
+                for i in range(o, extent(o)):
+                    for o2 in ref_sites.get(i, ()):
+                        if o2 not in live:
+                            live.add(o2)
+                            work.append(o2)
+    def drain():
+        while work:
+            o = work.pop()
+            e = extent(o)
+            for i in range(o, e):
+                keep[i] = 1
+            for i in range(o, e):
+                for o2 in ref_sites.get(i, ()):
+                    if o2 not in live:
+                        live.add(o2)
+                        work.append(o2)
+
+    drain()
+    # Streams that the disassembly cut into several labels run on from one label into the next: a live block of such a family
+    # makes the block that follows it live too.
+    changed = True
+    while changed and chain:
+        changed = False
+        seeded = {o for o in chain if seeds is not None and any(seeds[i] for i in range(o, extent(o)))}
+        for o in sorted(live | seeded):
+            nxt = extent(o)
+            if o in chain and nxt in chain and lay.kind[nxt] in (DATA, BLOB) and not keep[nxt]:
+                live.add(nxt)
+                work.append(nxt)
+                changed = True
+        drain()
     # Inline data: typed data right after a JSR (arguments the callee reads through the return address). Typed bytes that a
     # translated instruction covers are code written as .byte (the `.byte $2C` BIT trick that skips the next instruction), not data,
     # and typed data that nothing reaches (the disassembly marks some as garbage) is not kept.
@@ -466,7 +492,7 @@ def family_tags(lay, families, font=None):
 
 # ------------------------------------------------------------------------------------------------- driver
 
-def apply(game, mapper, starts, observed_kept, rules, index_mode="extent", overrides=None, inline_max=0):
+def apply(game, mapper, starts, observed_kept, rules, index_mode="extent", overrides=None, inline_max=0, chain_names=()):
     """observed_kept: bytearray (rule 1 plus anything the caller must keep). Returns (kept, mask, named, stats)."""
     lay = Layout(game, mapper)
     n = lay.n
@@ -494,7 +520,8 @@ def apply(game, mapper, starts, observed_kept, rules, index_mode="extent", overr
                     named.append((o, min(o + size, n), nm))
         stats["rule2"] = sum(1 for b in kept if b)
     if 3 in rules:
-        r3 = rule3(lay, starts)
+        chain = {o for o, (nm, refs, code) in lay.labels.items() if nm in chain_names}
+        r3 = rule3(lay, starts, kept, chain)
         for i in range(n):
             if r3[i]:
                 kept[i] = 1
@@ -506,7 +533,7 @@ def apply(game, mapper, starts, observed_kept, rules, index_mode="extent", overr
         # A byte keeps only the bits that its readers use when every reader is a known read site (rule 2): code bytes read as
         # data, and data bytes that no pointer or inline reference can reach (rule 3's set). Blobs (DPCM, ...) stay whole.
         acc = rule4(lay, ranges)
-        pointer_reached = rule3(lay, starts)
+        pointer_reached = rule3(lay, starts, kept, {o for o, (nm, refs, code) in lay.labels.items() if nm in chain_names})
         for i in range(n):
             if not kept[i]:
                 continue

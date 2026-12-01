@@ -139,14 +139,16 @@
       "transitive": true,
       "summary": "sound command stream played by sub_F4F1_update_sound_engine",
       "parent_summary": "pointers to sound command streams, indexed by sound id * 2",
-      "decoder": "sound_label"
+      "decoder": "sound_label",
+      "adjacent": true
     },
     {
       "parents": [],
       "members_regex": "^(off_F[0-9A-F]_F|_off006_|tbl__F)",
       "tag": "sound_stream",
       "summary": "sound command stream played by sub_F4F1_update_sound_engine (command bytes $F0-$F9 followed by their arguments)",
-      "decoder": "sound_label"
+      "decoder": "sound_label",
+      "adjacent": true
     },
     {
       "parents": [

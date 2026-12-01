@@ -62,8 +62,10 @@ nrt_game_code.c   nrt_game_data.c   (build artefacts under generated/, never com
 1. **Movie read set.**
 2. **Indexed and direct reads**: the part of the block an index can reach (value-set analysis, `tools/index_range.py`); the whole
    label extent when the index comes from memory; `--index-mode full` keeps 256 bytes from every base instead.
-3. **Pointer reads**: data labels that source lines reference other than by reads (`#<tbl`, `.word tbl`), transitively; inline data
-   right after a `JSR`. Typed bytes covered by a translated instruction (the `.byte $2C` BIT trick) are code.
+3. **Pointer reads**: data labels that source lines reference other than by reads (`#<tbl`, `.word tbl`), transitively; every block
+   named by the words of a table that the other rules keep (any entry may be selected by a variable index); the block that follows a
+   live block in a family marked `"adjacent"` (streams cut into several labels); inline data right after a `JSR`. Typed bytes covered
+   by a translated instruction (the `.byte $2C` BIT trick) are code.
 4. **Bit narrowing**: where every reader is a known read site, only the bits bit-liveness shows are used are kept.
 
 Details and the reasoning for each rule are in [data_block_discovery.md](data_block_discovery.md) (steps 4 and 5).

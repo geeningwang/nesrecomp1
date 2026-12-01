@@ -27,6 +27,12 @@ TEXT = re.compile(r"00:[0-9A-F]{4}: (?:[0-9A-F]{2} ?)+\s+(.*)")
 PREFIX = re.compile(r"^[A-Z-] [A-Z-] [A-Z0-9-] [A-Z-] [A-Z-] [A-Z-] 0x[0-9A-F]{6} 00:[0-9A-F]{4}: ?")
 
 
+def size_all_in(offsets, cptrs, width):
+    """True when every byte of the range belongs to a code-pointer word."""
+    offsets = list(offsets)
+    return bool(offsets) and all(any(i in range(c, c + width) for c in cptrs if abs(c - i) < width) for i in offsets)
+
+
 def load_profile(path):
     prof = {}
     if path and os.path.exists(path):
@@ -72,6 +78,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--game", required=True)
     ap.add_argument("--profile")
+    ap.add_argument("--read-set", help="read set of the movies (readset_union.bin): then the report also says which blocks the split build keeps")
     ap.add_argument("--out")
     ap.add_argument("--out-dir", default=os.path.join(ROOT, "out"))
     ap.add_argument("--disasm", default=os.path.join(ROOT, "deps", "disassembly"))
@@ -91,6 +98,17 @@ def main():
     import json
     bj = os.path.join(ROOT, "games", slug, "blocks.json")
     reviewed = {k: v for k, v in json.load(open(bj)).items() if k not in ("_about", "_families", "_font")} if os.path.exists(bj) else {}
+    # classification as the split build decides it (tools/split_rules.py), and the names/meanings of families and hand entries
+    overrides = {k: v["size"] for k, v in reviewed.items() if "size" in v}
+    ranges = sr.rule2(lay, sites, "extent", sets, overrides, [])
+    folds, folded = sr.fold_constants(lay, ranges, bytearray(b"\x01" * lay.n), 4, set(overrides), sets)
+    cptrs = sr.code_pointers(lay, starts)
+    fam = sr.family_tags(lay, gen_insn.load_families(slug), gen_insn.load_font(slug))
+    tags = {**fam, **gen_insn.load_block_tags(slug)}
+    kept_all = None
+    if args.read_set:
+        obs = bytearray(open(args.read_set, "rb").read())
+        _, kept_all, _, _, _, _ = sr.apply(game, mapper, set(starts), obs, {1, 2, 3, 4}, "extent", overrides, 4, gen_insn.chain_label_names(lay, slug))
     span_line = {}
     for lid, spans in d.lines.items():
         for sid in spans:
@@ -157,6 +175,22 @@ def main():
         dl = src.at(d.label_def.get(nm))
         out.append("- PRG `$%05X`, CPU `$%04X`; label size %d bytes%s" % (o, cpu if cpu is not None else 0, lsize,
                                                                          " (in code)" if lay.kind[o] == sr.INSTR else ""))
+        if size_all_in(range(o, end), cptrs, 2):
+            cls = "code pointer table: the words are addresses of translated code; they are in the code file (`nrt_%s_code_ptrs`), not in the data file" % slug
+        elif o in folded:
+            cls = "constant: every reader reads one fixed address, so the value is in the generated code of the reading instruction, not in the data file"
+        elif any(lay.kind[i] == sr.INSTR for i in range(o, end)):
+            cls = "data that overlaps code: kept in a `codebyte_` array"
+        elif kept_all is not None and not any(kept_all[i] for i in range(o, end)):
+            cls = "not kept: no movie read it and nothing in the code reaches it, so the split build drops it"
+        elif lay.kind[o] == sr.BLOB:
+            cls = "blob: kept whole"
+        else:
+            cls = "data: kept in the data file"
+        out.append("- class: " + cls)
+        tg = tags.get(nm)
+        if tg and (tg[0] or tg[1]):
+            out.append("- name and meaning: `%s`%s" % ("_".join(x for x in (nm, tg[0]) if x), " - " + tg[1] if tg[1] else ""))
         if dl:
             out.append("- defined at line %d: `%s`%s" % (dl[1], dl[2].strip()[:100], "" if not src.comment(dl[2]) else ""))
         prev = []

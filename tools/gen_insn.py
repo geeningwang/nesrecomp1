@@ -425,6 +425,12 @@ def load_font(slug):
     return block_decode.make_font(json.load(open(path)).get("_font", {})) if os.path.exists(path) else {}
 
 
+def chain_label_names(lay, slug):
+    """Labels of the families marked "adjacent" in blocks.json: streams that run on from one label into the next."""
+    fams = [f for f in load_families(slug) if f.get("adjacent")]
+    return set(split_rules.family_tags(lay, fams, load_font(slug))) if fams else set()
+
+
 def load_families(slug):
     """games/<slug>/blocks.json "_families": groups of pointer tables whose targets share a meaning."""
     path = os.path.join(ROOT, "games", slug, "blocks.json")
@@ -532,7 +538,7 @@ def main():
             if not hasattr(game, "dbg"):
                 sys.exit("--rules 2-4 need the assembler debug info (--game)")
             lay, kept, mask, named, rule_stats, folds = split_rules.apply(game, mapper, set(funcs), kept, rules, args.index_mode,
-                                                                          load_overrides(slug), args.inline_max)
+                                                                          load_overrides(slug), args.inline_max, chain_label_names(lay, slug))
         # Words that hold the address of translated code are code: the generated functions list them and the runtime writes
         # their bytes, so they are not data arrays.
         cptrs = []
