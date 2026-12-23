@@ -766,7 +766,7 @@ fixtures or have a separately approved, documented scope limitation.
 
 Status (measurements and packaging only; no optimisation was done, because every gate had to be met first and the speed is already above real time):
 * Generated code size: Thumb-2 `-Os` per game in [stm32.md](stm32.md) (0.17-1.42 MB of code; with PRG/CHR data every game fits 2 MiB of flash, Castlevania III at 86%); x86-64 linked, Mappy's player is 0.9 MB stripped and the Windows `nrt_native` with seven MMC3 games is 8.7 MB.
-* Speed (4-vCPU Linux VM with a compile running alongside, so indicative only): Mappy, 6000 frames headless with audio synthesis: generated code 674 frames/s (11x real time), interpreter 288 frames/s (4.8x).
+* Speed (4-vCPU Linux VM, GCC 11 `-O2`, otherwise idle, 6000 frames headless with audio synthesis): Mappy's generated code runs 680 frames/s (11x real time), the interpreter 606 frames/s (10x): at this size the PPU and audio synthesis, not the CPU instructions, dominate, so recompilation buys only about 12% on the desktop. An earlier interpreter figure of 288 frames/s was taken while a compile was running and is not meaningful. The recompiler's value on a desktop is exactness with a cheap CPU; the speed question belongs to the Cortex-M7, where it is unmeasured.
 * SteamOS: a tarball with launcher and `.desktop` ([steamos.md](steamos.md)); not run on a Deck, no AppImage or Flatpak.
 * Not done: function recovery, flag liveness and block optimisation; speed on a real board; full-length movies.
 
