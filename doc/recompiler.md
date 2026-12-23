@@ -76,6 +76,7 @@ decisions, families, font) and uses `tools/split_rules.py`, `tools/index_range.p
 | **Mapper wave 1** (M5): 8 games, mappers 1, 2, 3, 7 (Adventure Island, Little Mermaid, Indy Heat, Solstice, Bugs Bunny, Dr. Mario, RoboCop 3, Zelda); generated-code `nrt_native`, 17 movies (Solstice's walkthrough needs NewPPU, which the oracle does not model), 3000 frames every scanline + traces + native FM2 playback | identical; 990.6M generated / 22.0M interpreted instructions |
 | **MMC3 wave** (M6): 7 games, 15 movies on the interpreter, first movie of each game on `nrt_native`, 3000 frames every scanline + traces + native FM2 playback | identical; generated share before seed feedback 98.9-99.9% (Captain America lowest) |
 | **MMC5** (M8): Castlevania III, first movie on `nrt_native` | identical; 98.1% generated before seed feedback |
+| Seed feedback for the MMC3 games and Castlevania III (`games/<slug>/executed_pcs.txt`, seeds from the first movie), rebuilt and run on a **different** movie, identical on all four gate stages | Super C 99.92%, Captain America 99.25%, Castlevania III 100.0000% generated |
 | Same, per game after one round of seed feedback | Adventure Island, Little Mermaid, Indy Heat, Bugs Bunny, RoboCop 3: 100.0000%; Dr. Mario 99.9997%; Zelda 90.5% (see below) |
 
 What the numbers mean.
