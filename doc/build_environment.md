@@ -14,7 +14,7 @@ Everything that must run happens on VMs:
 | VM | Role | Access |
 |----|------|--------|
 | `nes1-win-vm` (Windows Server 2022, existing) | MSVC builds, FCEUX oracle, cc65 for ROM rebuilds (`C:\work\nr\cc65\ca65.exe`, `ld65.exe`, taken from the disassembly repo), portable Python `C:\work\python\python.exe` | SSH as `nesuser`, see nes1 `doc/build_environment.md` |
-| `nesrecomp1-linux-vm` (Ubuntu 22.04, e2-standard-4, created) | GCC 11 / Clang builds, sanitizers, `arm-none-eabi-gcc` 10.3; later Emscripten, Renode, Xvfb, Playwright | SSH as the OS Login user `admin_jingnw_altostrat_com` straight to the external IP (`ssh -i ~/.ssh/google_compute_engine admin_jingnw_altostrat_com@<ip>`); `gcloud compute ssh` goes through IAP and fails with a 502 here |
+| `nesrecomp1-linux-vm` (Ubuntu 22.04, e2-standard-4, created) | GCC 11 / Clang builds, sanitizers, `arm-none-eabi-gcc` 10.3; later Emscripten, Renode, Xvfb, Playwright | SSH as the OS Login user `admin_jingnw_altostrat_com`: straight to the external IP (`ssh -i ~/.ssh/google_compute_engine admin_jingnw_altostrat_com@<ip>`, which the firewall allows only from the owner's registered public IP, and that IP changes), or through IAP (`gcloud compute ssh nesrecomp1-linux-vm --tunnel-through-iap`, `gcloud compute scp ... --tunnel-through-iap`), which works from any address and was used on 2026-12-23 after the public IP had changed. An earlier 502 on the IAP route is not reproducible. |
 
 ## Foundation tests
 

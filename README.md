@@ -5,11 +5,13 @@ into native programs for Windows, Linux (incl. SteamOS), the web (WebAssembly) a
 The target is **bit-exactness against FCEUX 2.6.6**, using the parity tooling of
 [geeningwang/nes1](https://github.com/geeningwang/nes1).
 
+How the whole process fits together, from the disassembly to a verified native game: [doc/pipeline.md](doc/pipeline.md).
+
 Status: M0 foundation tests pass on Windows; M1 deterministic replay and NESDUMP 3 are verified against FCEUX;
 the portable runtime core (interpreter, mapper 0) matches FCEUX on the suite and nine NROM movies
 ([doc/runtime.md](doc/runtime.md)), and the first static recompiler (exact, one C function per instruction) produces
 linked native games that match FCEUX with 99.99998% generated execution ([doc/recompiler.md](doc/recompiler.md)).
-Mapper wave 1 (mappers 1, 2, 3, 7; 17 games in all) is verified the same way. A build without a ROM image (code translated, only the data blocks the game reads kept as named arrays) is done for Mappy ([doc/code_data_split.md](doc/code_data_split.md), method in [doc/data_block_discovery.md](doc/data_block_discovery.md)). The desktop player
+Mapper wave 1 (mappers 1, 2, 3, 7; 17 games in all), MMC3 (7 games, 15 movies), mapper 91 and MMC5 (Castlevania III, without its unmodelled extras) are verified the same way. The STM32H743 firmware reproduces FCEUX's digests on Renode ([doc/stm32.md](doc/stm32.md)); SteamOS packaging is a tarball ([doc/steamos.md](doc/steamos.md)). A build without a ROM image (code translated, only the data blocks the game reads kept as named arrays) is done for Mappy ([doc/code_data_split.md](doc/code_data_split.md), method in [doc/data_block_discovery.md](doc/data_block_discovery.md)). The desktop player
 ([doc/desktop.md](doc/desktop.md): SDL2, sound, gamepads, battery saves, Windows and Linux) and the WebAssembly player
 ([doc/web.md](doc/web.md): canvas, AudioWorklet, Gamepad API, IndexedDB, a public demo ROM of our own) run those games and
 reproduce FCEUX's frames exactly. See [doc/plan.md](doc/plan.md).
