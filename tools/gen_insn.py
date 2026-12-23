@@ -168,9 +168,9 @@ class PlainRom:
         self.cdl = None
 
     def off_to_cpu(self, off):
-        if self.mapper == 4:
+        if self.mapper in (4, 5):
             return 0xE000 + off - (len(self.prg) - 8192) if off >= len(self.prg) - 8192 else 0x8000 + off % 8192
-        if self.mapper in (1, 2):
+        if self.mapper in (1, 2, 91):
             return 0xC000 + off - (len(self.prg) - 16384) if off >= len(self.prg) - 16384 else 0x8000 + off % 16384
         if self.mapper == 7:
             return 0x8000 + off % 32768
@@ -179,9 +179,9 @@ class PlainRom:
     def cpu_to_off(self, addr, near_off):
         if addr < 0x8000:
             return None
-        if self.mapper == 4:                           # only the last 8 KB ($E000) is always mapped
+        if self.mapper in (4, 5):                      # only the last 8 KB ($E000) is always mapped
             return len(self.prg) - 8192 + addr - 0xE000 if addr >= 0xE000 else None
-        if self.mapper in (1, 2):                      # last 16 KB fixed at $C000
+        if self.mapper in (1, 2, 91):                      # last 16 KB fixed at $C000
             return len(self.prg) - 16384 + addr - 0xC000 if addr >= 0xC000 else None
         if self.mapper == 7:                           # 32 KB banks: stay in the bank of the calling code
             return (near_off // 32768) * 32768 + addr - 0x8000
@@ -477,13 +477,13 @@ def main():
     header_bytes = header
     mapper = (header_bytes[6] >> 4) | (header_bytes[7] & 0xF0)
     battery = (header_bytes[6] >> 1) & 1
-    if mapper not in (0, 1, 2, 3, 4, 7):
+    if mapper not in (0, 1, 2, 3, 4, 5, 7, 91):
         sys.exit("mapper %d is not supported yet" % mapper)
     if len(prg) % 16384 or len(prg) > 524288 or len(chr_) % 8192:
         sys.exit("unsupported PRG/CHR size")
     if mapper == 0 and (len(prg) not in (16384, 32768) or len(chr_) != 8192):
         sys.exit("NROM needs 16/32 KB PRG and 8 KB CHR")
-    banked = mapper in (1, 2, 4, 7)
+    banked = mapper in (1, 2, 4, 5, 7, 91)
     seeds_file = args.seeds
     if not seeds_file:
         default = os.path.join(ROOT, "games", slug, "executed_pcs.txt")

@@ -728,27 +728,47 @@ Exit: T3/T4/T5 for these eight games.
 Status (mapper wave 1 implemented, verified at 3000 frames per movie):
 * Done: mappers 1, 2, 3, 7 in `runtime/src/nrt_mapper.cpp`; 8 mapper probes (`nes1/tool/make_mapper_probes.py`, gate `tools/run_probe_gate.py`); generated code keyed by physical PRG offset; 17 of 18 movies identical to FCEUX on both `nrt_test` and `nrt_native` (Solstice's walkthrough needs NewPPU, which the oracle lacks); coverage 99.9997-100% for six games.
 * Findings that differ from the plan text: FCEUX models **no bus conflicts** for these boards and no work RAM for mappers 2/7; its MMC1 ignores only the write after a reset-bit write; a bank or mirroring write draws the pending part of the line first (Little Mermaid line 20); a `$2007` read uses V from before the line catch-up (Zelda frame 2143). All are recorded in `runtime.md` and nes1 spec O-44/O-45.
-* Not done: battery save (WRAM persistence), full-length movies and the late reset points of the Solstice/RoboCop/Zelda movies, work-RAM code guards (Zelda's RAM routines stay interpreted, about 9.5% of its executed instructions).
+* Battery save: done in both front ends (desktop `Battery` writes `<rom>.sav`, web persists to IndexedDB; both reload it through `nrt_load_wram`); the earlier "not done" line was stale.
+* Not done: full-length movies and the late reset points of the Solstice/RoboCop/Zelda movies, work-RAM code guards (Zelda's RAM routines stay interpreted, about 9.5% of its executed instructions).
 
 ### M6 Mapper wave 2: MMC3
 * Mapper 4 with the A12-driven IRQ at FCEUX's exact timing (new observations into `doc/fidelity_spec.md`, probe ROMs generated like the nes1 ones), WRAM, mirroring; PPU hooks for A12 events (mid-line pattern table switches).
 * Games: Super C, Contra Force, Captain America, Double Dragon II, Felix, Kunio Soccer, Tecmo World Cup.
 Exit: T3/T4/T5 for all seven (movie segments with raster effects: status bars, split scroll).
 
+Status: done and verified (see `runtime.md`, mapper table row 4, and nes1 spec O-46..O-48).
+* Mapper 4 in `runtime/src/nrt_mapper.cpp`: bank registers, PRG/CHR modes, mirroring, work RAM, the scanline counter at FCEUX's clock positions, reset behaviour. The runtime needed no PPU A12 model: FCEUX clocks the counter from the frame scheduler, not from pattern fetches.
+* 7 MMC3 probe ROMs (`nes1/tool/make_mmc3_probes.py`): identical to FCEUX at 300 frames, every scanline; six single-point mutations of the model (counter reload, clock position, `PPUCTRL` condition, reset, ...) each make at least one probe differ, the control run differs in none.
+* 15 movies of the seven games (Super C x2, Contra Force, Captain America x4, Double Dragon II, Felix, Kunio x3, Tecmo World Cup x3), 3000 frames, every scanline, line-by-line traces, native FM2 playback: identical. The first movie of each game also ran on the generated-code build; coverage there was 98.9-99.9% before seed feedback (see `recompiler.md`).
+* Found on the way: MSVC needs `/bigobj` for the generated files of these games; `make_input.py` now stops reading an FM2 at the requested frame count (Kunio's playoff movie has a command bit far beyond frame 3000).
+
 ### M7 STM32
 * Generic port, board support for the chosen board, firmware build, Renode tests, DWT performance budget, LCD/audio/input on board, mixed-mode budget option.
 * Start with NROM games; then up to the flash limit of the chosen board.
 Exit: T6 under Renode; hardware bring-up checklist for you; per-game fit table (recompiled / mixed / does not fit).
 
+Status: first milestone reached without hardware ([stm32.md](stm32.md)). The runtime cross-builds for Cortex-M7 (`cmake/arm-none-eabi.cmake`, `platform/stm32`), the firmware runs the public demo game on Renode's STM32H743 model for 600 frames and its ten frame digests equal FCEUX's (`tests/check_stm32.py`); all instructions ran as generated code. Measured: 143 KB flash and 108 KB RAM for the demo, and every one of the 26 games fits the H743's 2 MiB flash (largest: Castlevania III at about 86%). Not done: the clock tree, display, audio and input drivers, hardware bring-up and any real timing measurement (Renode's cycle count suggests about 8 ms per frame at 480 MHz; unverified).
+
 ### M8 Mapper wave 3: MMC5 and mapper 91
 * Castlevania III (trace the features used by the movies first; implement those plus a documented subset) and Street Fighter III (mapper 91).
 Exit: T4 on their movies.
+
+Status: done and verified (spec O-46..O-55 in nes1, `runtime.md` mapper rows 5 and 91).
+* **Mapper 91 (Street Fighter III)**: implemented; 4 probes identical to FCEUX at every scanline (300 frames). The game has no movie upstream, so a scripted replay (`tools/make_synthetic_input.py`, 1800 frames of button presses) was run against FCEUX: identical at every scanline. That proves boot, menus and whatever the script reaches, not a played match.
+* **MMC5 (Castlevania III)**: the features the game uses (PRG modes, CHR modes with the A/B sets, `$5105` with ExRAM and fill, multiplier, scanline IRQ) are implemented and checked by 6 probes at every scanline (300 frames); all four of its movies (3000 frames each, every scanline, traces) are identical on the interpreter and the first one also on the generated build (98.1% generated before seed feedback). The movies show that CV3 writes `$5115` = `$00` (RAM selected, none present); FCEUX leaves the window mapped, and so does the runtime. Not modelled, and unused by these movies: expansion audio, the vertical split, ExRAM extended attributes, work RAM, open-bus reads from a RAM-selected window.
+* Findings that differ from the plan text: FCEUX's MMC5 line hook runs at the start of each visible line and once right after the last one, so `$5204`'s flags read 0 in vblank; the A/B choice is made before the pending line is drawn on a CHR write; mapper 91 keeps its registers across a power cycle. 3000 frames of each movie is the intro and the start of the game, not the whole game.
 
 ### M9 Quality and optimisation
 * Function recovery, flag liveness and block optimization only when bit-exactness is preserved;
   linked-size/speed measurements, SteamOS packaging, polish and documentation.
 Exit: measured size/speed requirements met on the chosen board; all 26 games pass their declared
 fixtures or have a separately approved, documented scope limitation.
+
+Status (measurements and packaging only; no optimisation was done, because every gate had to be met first and the speed is already above real time):
+* Generated code size: Thumb-2 `-Os` per game in [stm32.md](stm32.md) (0.17-1.42 MB of code; with PRG/CHR data every game fits 2 MiB of flash, Castlevania III at 86%); x86-64 linked, Mappy's player is 0.9 MB stripped and the Windows `nrt_native` with seven MMC3 games is 8.7 MB.
+* Speed (4-vCPU Linux VM with a compile running alongside, so indicative only): Mappy, 6000 frames headless with audio synthesis: generated code 674 frames/s (11x real time), interpreter 288 frames/s (4.8x).
+* SteamOS: a tarball with launcher and `.desktop` ([steamos.md](steamos.md)); not run on a Deck, no AppImage or Flatpak.
+* Not done: function recovery, flag liveness and block optimisation; speed on a real board; full-length movies.
 
 Game order inside a wave: easiest first (fewest features used).
 

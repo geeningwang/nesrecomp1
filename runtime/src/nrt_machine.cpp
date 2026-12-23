@@ -79,6 +79,7 @@ void nrt_machine::run_frame()
     ppu.vis_scanline = true;
     for (int sl = 0; sl < 240; ++sl) {
         cur_scanline = sl;
+        if (map.id == 5) map.mmc5_hb(sl);   // before the line's CPU time, as in FCEUX's DoLine
         run_ppu(256);
         ppu.line_end256(sl);
         // FCEUX decides here whether the board's line counter is clocked in the middle of the next slices (rendering on and
@@ -103,6 +104,7 @@ void nrt_machine::run_frame()
         if (hooks.on_scanline_end) hooks.on_scanline_end(hooks.ctx, this, sl);
         cur_scanline = -1;
     }
+    if (map.id == 5) map.mmc5_hb(240);   // FCEUX calls MMC5_hb(scanline) once after the visible lines, before the post-render line
 }
 
 extern "C" {
@@ -150,10 +152,10 @@ nrt_machine *nrt_machine_init(void *storage, size_t storage_size, const nrt_cart
     if (!storage || storage_size < sizeof(nrt_machine) || ((uintptr_t)storage % alignof(nrt_machine)) != 0) return NULL;
     if (!cart || !cart->prg) return NULL;
     if (cart->prg_size == 0 || cart->prg_size % 16384 != 0 || cart->prg_size > 524288) return NULL;
-    if (cart->chr_size != 0 && (cart->chr_size % 8192 != 0 || cart->chr_size > 262144 || !cart->chr)) return NULL;
+    if (cart->chr_size != 0 && (cart->chr_size % 8192 != 0 || cart->chr_size > 524288 || !cart->chr)) return NULL;
     switch (cart->mapper) {
     case 0: if ((cart->prg_size != 16384 && cart->prg_size != 32768) || cart->chr_size != 8192) return NULL; break;
-    case 1: case 2: case 3: case 4: case 7: break;
+    case 1: case 2: case 3: case 4: case 5: case 7: case 91: break;
     default: return NULL;
     }
 
@@ -168,6 +170,7 @@ nrt_machine *nrt_machine_init(void *storage, size_t storage_size, const nrt_cart
     m->apu.init(&m->map);
     m->ppu.init(&m->map, frame, &m->cpu);
     m->map.ppu = &m->ppu;
+    m->map.power_vram();
     m->cpu.init(&m->map, &m->ppu, &m->apu);
     m->synth.init(&m->map);
     m->cpu.synth = &m->synth;

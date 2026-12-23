@@ -340,6 +340,8 @@ uint8_t Cpu::mem_read(uint16_t addr)
 	}
 	else if (addr >= 0x8000 || (addr >= 0x6000 && map->wram_on()))   // $6000-$7FFF work RAM, $8000-$FFFF PRG ROM
 		v = rd8(addr);
+	else if (map->id == 5 && addr >= 0x5000 && addr < 0x6000)        // MMC5 registers, multiplier, ExRAM
+		v = map->mmc5_read(addr, data_bus);
 	else                                     // $4000-$4014, $4018-$5FFF: nothing drives the bus
 		v = data_bus;
 	data_bus = v;

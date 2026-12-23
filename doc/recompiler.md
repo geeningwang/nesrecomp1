@@ -18,7 +18,7 @@ executing precisely the steps the interpreter executes, dispatched by the PC the
    *physical* PRG offset of the bank currently mapped at that address, `Mapper::prg_offset`) and calls `fns[slot - 1]`; slot 0
    runs the interpreter instead. Interrupt entry, the per-instruction observation hook and all bus, PPU and APU
    behaviour stay in the runtime, so interpreted and generated instructions can be mixed freely.
-4. **Banked boards (mappers 1, 2, 3, 7).** Functions are keyed by physical PRG offset, so one function serves a
+4. **Banked boards (mappers 1, 2, 3, 4, 5, 7, 91).** Functions are keyed by physical PRG offset, so one function serves a
    bank wherever it is mapped and a bank switch needs no invalidation. Seeds for banked games are `p:HEX` physical
    offsets (what `nrt_native` writes into `coverage.txt`). An instruction whose bytes cross an 8 KB window boundary
    is skipped and runs in the interpreter, because the next bytes belong to whatever bank is mapped next.
@@ -31,14 +31,14 @@ is reported as "missed". Instructions whose operand bytes would run off the end 
 
 Not covered, and handled by the interpreter: code executed from RAM or work RAM (Zelda copies routines into its
 battery RAM and runs them there; that is about 9% of its executed instructions, and the interpreter runs them
-correctly). Mappers 4/5/91 are not implemented. Block-level optimisation (flag liveness, bulk cycle charging) stays
+correctly). Block-level optimisation (flag liveness, bulk cycle charging) stays
 experimental until it passes the same gates.
 
 ## Use
 
 ```
 python tools/gen_insn.py --game "Mappy"                    # from out/<slug>/ (build_rom.py), uses CDL if present
-python tools/gen_insn.py --rom x.nes --name x              # any mapper 0/1/2/3/7 image, descent from the vectors
+python tools/gen_insn.py --rom x.nes --name x              # any mapper 0/1/2/3/4/5/7/91 image, descent from the vectors
 python tools/gen_registry.py [slug ...]                    # generated/registry.c
 cmake -DNRT_GAMES="mappy;tennis" ...                       # or ALL: builds nrt_native with those games linked in
 nrt_native game.nes --dump OUT --frames 3000 --digest ...  # same command line as nes1/FCEUX; writes OUT/coverage.txt
@@ -74,6 +74,8 @@ decisions, families, font) and uses `tools/split_rules.py`, `tools/index_range.p
 | Nine NROM games (Mappy TAS + walkthrough, Pac-Man, Son Son, Tennis, Excitebike x3, Ice Climber, Yie Ar Kung-Fu, Battle City full 10,000 frames, Nuts & Milk without input), 3000 frames every scanline + line-by-line traces + native FM2 playback | identical, 770,835,469 generated / 120 interpreted = 99.99998% |
 | Interpreter only (`NRT_NO_CODE`, `nrt_test`), suite, 3000 frames | identical (regression after the CPU state refactor) |
 | **Mapper wave 1** (M5): 8 games, mappers 1, 2, 3, 7 (Adventure Island, Little Mermaid, Indy Heat, Solstice, Bugs Bunny, Dr. Mario, RoboCop 3, Zelda); generated-code `nrt_native`, 17 movies (Solstice's walkthrough needs NewPPU, which the oracle does not model), 3000 frames every scanline + traces + native FM2 playback | identical; 990.6M generated / 22.0M interpreted instructions |
+| **MMC3 wave** (M6): 7 games, 15 movies on the interpreter, first movie of each game on `nrt_native`, 3000 frames every scanline + traces + native FM2 playback | identical; generated share before seed feedback 98.9-99.9% (Captain America lowest) |
+| **MMC5** (M8): Castlevania III, first movie on `nrt_native` | identical; 98.1% generated before seed feedback |
 | Same, per game after one round of seed feedback | Adventure Island, Little Mermaid, Indy Heat, Bugs Bunny, RoboCop 3: 100.0000%; Dr. Mario 99.9997%; Zelda 90.5% (see below) |
 
 What the numbers mean.
@@ -95,4 +97,4 @@ What the numbers mean.
 - Little Mermaid's bank switch on line 20 and Zelda's mid-line `$2007` reads were found by these movies, not by the
   probes (see `runtime.md` and nes1 spec O-44).
 
-Not done: block-level optimisation, mappers 4/5/91, full-length movies, and generated-code speed measurements.
+Not done: block-level optimisation, full-length movies, and generated-code speed measurements.

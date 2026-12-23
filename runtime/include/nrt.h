@@ -63,7 +63,7 @@ typedef struct nrt_cart {
     const uint8_t *chr;       /* CHR ROM, a multiple of 8192 bytes, or NULL with chr_size 0 for 8 KB of CHR RAM */
     uint32_t       chr_size;
     uint8_t        vertical_mirroring;   /* the header's fixed mirroring (mappers with control of their own override it) */
-    uint8_t        mapper;               /* iNES mapper number: 0, 1 (MMC1), 2 (UxROM), 3 (CNROM), 4 (MMC3) or 7 (AxROM) */
+    uint8_t        mapper;               /* iNES mapper number: 0, 1 (MMC1), 2 (UxROM), 3 (CNROM), 4 (MMC3), 5 (MMC5, no work RAM), 7 (AxROM) or 91 */
     uint8_t        battery;              /* work RAM at $6000-$7FFF is battery backed */
     const nrt_prg_pack *pack;            /* NULL for a full image; otherwise prg is pack->image and nrt_machine_init() unpacks it */
 } nrt_cart;

@@ -6,7 +6,7 @@ deterministic. One source builds two programs:
 | Target | What it is |
 |---|---|
 | `game_<slug>` | one game with its generated code and ROM image linked in (self-contained; no ROM file needed) |
-| `nrt_play game.nes` | any supported `.nes` (mappers 0, 1, 2, 3, 7), interpreter only |
+| `nrt_play game.nes` | any supported `.nes` (mappers 0, 1, 2, 3, 4, 5, 7, 91; MMC5 without work RAM), interpreter only |
 
 ## Build
 

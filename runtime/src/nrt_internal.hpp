@@ -44,7 +44,19 @@ struct Mapper {
     // MMC3 (mapper 4): bank select, mirroring register, and the scanline counter.
     uint8_t        mmc3_cmd, mmc3_mirror, irq_latch, irq_count, irq_enable, irq_reload;
     bool           irq_line;      // level of the cartridge's IRQ output
+    uint32_t       power_cycles;  // mapper 91: number of power-ons so far (the first one starts from zero registers)
     bool           has_hb;        // the board clocks a counter once per rendered line (hb())
+
+    // MMC5 (mapper 5): the registers a Castlevania-III-class board needs. Work RAM, expansion audio, the vertical split and
+    // ExRAM extended attributes are not modelled (doc/runtime.md).
+    struct Mmc5 {
+        uint8_t  prg_mode, chr_mode, ex_mode, ntam, ntfill, atfill, ab_mode, hi;
+        uint8_t  irq_scan, irq_en, irqr, line;
+        uint8_t  prg[4], mul[2];
+        uint16_t chr_a[8], chr_b[4];
+    } m5;
+    bool           split_chr;     // MMC5: sprites, background and the CPU can see different CHR banks
+    uint32_t       chr_a_page[8], chr_b_page[8];
 
     void init(const nrt_cart* cart, uint8_t* chr_ram_storage);
     void power();
@@ -53,6 +65,10 @@ struct Mapper {
     void hb();                    // MMC3: one scanline-counter clock (called by the scheduler where FCEUX calls GameHBIRQHook)
     bool wram_on() const { return has_wram && !(id == 1 && (reg[3] & 0x10)); }   // MMC1: PRG register bit 4 disables the RAM
     void write(uint16_t addr, uint8_t val, uint64_t cycle);
+    void mmc5_hb(int scanline);   // MMC5: FCEUX calls MMC5_hb at the start of every visible line and once after the last one
+    uint8_t mmc5_read(uint16_t addr, uint8_t bus);
+    uint8_t* exram() const;       // MMC5: the 1 KB ExRAM, the third page of the PPU's nametable storage
+    void power_vram();            // MMC5: power-on contents of ExRAM and the fill nametable
     uint8_t prg_byte(uint16_t addr) const
     {
         const uint32_t off = prg_page[(addr >> 13) & 3] + (addr & 0x1FFF);
@@ -74,6 +90,20 @@ struct Mapper {
     {
         if (!chr_rom) chr_ram[chr_page[(addr >> 10) & 7] + (addr & 0x3FF)] = val;   // CHR ROM ignores writes (O-32)
     }
+    // Pattern fetches of the background and of sprites: they use their own bank sets on an MMC5. FCEUX: the background sees
+    // set B with 8x16 sprites and otherwise the set last written, sprites always see set A.
+    uint8_t chr_byte_bg(uint16_t addr, bool tall) const
+    {
+        if (!split_chr) return chr_byte(addr);
+        const uint8_t* base = chr_rom ? chr_rom : chr_ram;
+        return base[((tall || m5.ab_mode) ? chr_b_page : chr_a_page)[(addr >> 10) & 7] + (addr & 0x3FF)];
+    }
+    uint8_t chr_byte_spr(uint16_t addr) const
+    {
+        if (!split_chr) return chr_byte(addr);
+        const uint8_t* base = chr_rom ? chr_rom : chr_ram;
+        return base[chr_a_page[(addr >> 10) & 7] + (addr & 0x3FF)];
+    }
     uint32_t chr_banks_1k() const { return chr_size >> 10; }
 
 private:
@@ -85,6 +115,15 @@ private:
     void mmc1_sync();
     void mmc3_regs_reset();
     void mmc3_sync_prg();
+    void sync91();
+    void mmc5_power();
+    void mmc5_prg();
+    void mmc5_chr_a();
+    void mmc5_chr_b();
+    void mmc5_chr_view();
+    void mmc5_nt();
+    void mmc5_fill_nt();
+    void mmc5_write(uint16_t addr, uint8_t val);
     void mmc3_sync_chr();
     void mmc3_write(uint16_t addr, uint8_t val);
     void set_prg8(unsigned window, uint32_t bank);
@@ -139,7 +178,7 @@ struct Ppu {
     Mapper*  map;              // CHR windows and nametable mapping
     bool     vis_scanline;     // FCEUX's `scanline < 240`, set by the frame scheduler (parity spec O-34)
 
-    uint8_t  nt[0x800];        // physical nametable RAM
+    uint8_t  nt[0x1000];       // physical nametable RAM; pages 2 and 3 are the MMC5's ExRAM and fill nametable
     uint8_t  pal[0x20];        // palette RAM with the $3F10/14/18/1C mirrors resolved at write time
     uint8_t  oam[0x100];
 

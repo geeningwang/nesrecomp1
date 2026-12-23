@@ -37,7 +37,7 @@ void Ppu::reset_registers()
 
 void Ppu::power()
 {
-    memset(nt, 0, sizeof(nt));
+    memset(nt, 0, 0x800);   // the MMC5's ExRAM and fill nametable are the board's (Mapper::power_vram)
     memset(pal, 0, sizeof(pal));
     memset(oam, 0, sizeof(oam));
     reset_registers();
@@ -69,7 +69,10 @@ void Ppu::mem_write(uint16_t addr, uint8_t val)
 {
     addr &= 0x3FFF;
     if (addr >= 0x3F00) { pal[pal_index(addr)] = val; return; }
-    if (addr >= 0x2000) { nt[nt_index(addr)] = val; return; }
+    if (addr >= 0x2000) {
+        if (map->nt_map[((addr & 0x2FFF) >> 10) & 3] != 3) nt[nt_index(addr)] = val;   // the MMC5 fill nametable is read-only
+        return;
+    }
     map->chr_write(addr, val);   // CHR ROM ignores writes (spec O-32); CHR RAM takes them
 }
 
@@ -347,8 +350,9 @@ void Ppu::bg_fetch_tile()
     const int sh = ((cy & 2) << 1) | (cx & 2);
     const uint8_t hi = (uint8_t)((att >> sh) & 3);
     const unsigned base = (reg_ctrl & 0x10) ? 0x1000u : 0u;
-    const uint8_t p0 = map->chr_byte((uint16_t)(base + name * 16u + fy));
-    const uint8_t p1 = map->chr_byte((uint16_t)(base + name * 16u + fy + 8u));
+    const bool tall = (reg_ctrl & 0x20) != 0;
+    const uint8_t p0 = map->chr_byte_bg((uint16_t)(base + name * 16u + fy), tall);
+    const uint8_t p1 = map->chr_byte_bg((uint16_t)(base + name * 16u + fy + 8u), tall);
     for (int i = 0; i < 8; ++i) {
         const uint8_t c2 = (uint8_t)(((p0 >> (7 - i)) & 1) | (((p1 >> (7 - i)) & 1) << 1));
         bg_pipeline[1][i] = c2 ? (uint8_t)((hi << 2) | c2) : 0;
@@ -457,8 +461,8 @@ void Ppu::prepare_sprites(int sl)
                              : (unsigned)((sp[1] << 4) + ((reg_ctrl & 0x08) ? 0x1000 : 0));
         if (attr & 0x80) vadr = vadr + 7 - row + (tall ? 16 : 0) - (row & 8);
         else             vadr = vadr + row + (row & 8);
-        const uint8_t p0 = map->chr_byte((uint16_t)(vadr & 0x1FFF));
-        const uint8_t p1 = map->chr_byte((uint16_t)((vadr + 8) & 0x1FFF));
+        const uint8_t p0 = map->chr_byte_spr((uint16_t)(vadr & 0x1FFF));
+        const uint8_t p1 = map->chr_byte_spr((uint16_t)((vadr + 8) & 0x1FFF));
         uint8_t mask = 0;
         for (int i = 0; i < 8; ++i) {
             const int b = (attr & 0x40) ? i : 7 - i;

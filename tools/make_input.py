@@ -49,7 +49,7 @@ def pad_byte(text):
     return value
 
 
-def read_movie(path, rom_md5):
+def read_movie(path, rom_md5, limit=None):
     metadata, rows = {}, []
     started = False
     with Path(path).open(encoding="utf-8-sig", errors="strict") as source:
@@ -60,6 +60,8 @@ def read_movie(path, rom_md5):
             if line.startswith("|"):
                 started = True
                 rows.append((lineno, line))
+                if limit is not None and len(rows) >= limit:   # frames past the requested prefix are not read (or validated)
+                    break
                 continue
             if started:
                 raise ReplayError("%s:%d: metadata after frame data" % (path, lineno))
@@ -132,7 +134,7 @@ def read_movie(path, rom_md5):
 
 def convert(movie, rom, output, frame_count=None):
     size, rom_hash, md5 = rom_identity(rom)
-    metadata, frames = read_movie(movie, md5)
+    metadata, frames = read_movie(movie, md5, frame_count)
     if frame_count is not None:
         if frame_count < 1 or frame_count > len(frames):
             raise ReplayError("requested frame count is outside the movie")

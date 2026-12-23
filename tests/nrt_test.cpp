@@ -148,7 +148,8 @@ bool load_rom(const char* path, RomInfo& rom, std::string& err)
     while ((n = fread(buf, 1, sizeof(buf), f)) != 0) data.insert(data.end(), buf, buf + n);
     fclose(f);
     if (data.size() < 16 || memcmp(data.data(), "NES\x1a", 4) != 0) { err = "not an iNES ROM"; return false; }
-    if ((data[7] & 0x0C) == 0x08) { err = "NES 2.0 headers are not supported"; return false; }
+    // NES 2.0 only as far as it is the same layout: mapper and size bytes without extension (the MMC5 probes use it to declare no work RAM)
+    if ((data[7] & 0x0C) == 0x08 && (data[8] != 0 || data[9] != 0)) { err = "NES 2.0 headers with extended fields are not supported"; return false; }
     if (data[6] & 4) { err = "trainers are not supported"; return false; }
     if (data[6] & 8) { err = "four-screen cartridges are not supported"; return false; }
     rom.mapper = (unsigned)((data[6] >> 4) | (data[7] & 0xF0));
@@ -282,13 +283,13 @@ int main(int argc, char** argv)
             unsigned site, op, imin, imax, emin, emax;
             unsigned long long count;
             while (fscanf(f, "%x %x %llu %u %u %x %x", &site, &op, &count, &imin, &imax, &emin, &emax) == 7) {
-                SiteProfile& p = all[site];
-                p.op = (uint8_t)op;
-                p.count += count;
-                p.idx_min = std::min<int>(p.idx_min, (int)imin);
-                p.idx_max = std::max<int>(p.idx_max, (int)imax);
-                p.eff_min = std::min<int>(p.eff_min, (int)emin);
-                p.eff_max = std::max<int>(p.eff_max, (int)emax);
+                SiteProfile& sp = all[site];
+                sp.op = (uint8_t)op;
+                sp.count += count;
+                sp.idx_min = std::min<int>(sp.idx_min, (int)imin);
+                sp.idx_max = std::max<int>(sp.idx_max, (int)imax);
+                sp.eff_min = std::min<int>(sp.eff_min, (int)emin);
+                sp.eff_max = std::max<int>(sp.eff_max, (int)emax);
             }
             fclose(f);
         }
