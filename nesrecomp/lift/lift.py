@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Lift a game's routines to C with the GitHub Copilot CLI and verify them against recorded 6502 vectors.
+"""Lift a game's routines to C with an LLM agent (Gemini CLI or GitHub Copilot CLI, see nesrecomp/llm.py) and verify them
+against recorded 6502 vectors.
 
 Runs entirely from a terminal (no VS Code). For every routine it
   1. builds a private work directory (style rules, fact sheet, RAM header, callee headers, reference source),
-  2. runs `copilot -p ...` non-interactively in that directory,
+  2. runs the agent (`gemini -p ...` or `copilot -p ...`) non-interactively in that directory,
   3. compiles the result and runs the test vectors with the C harness,
-  4. on failure writes failure.txt and asks Copilot (same directory, `--continue`) to repair, up to --rounds times.
+  4. on failure writes failure.txt and asks the agent (same directory) to repair, up to --rounds times.
+A routine whose lifted C already exists and passes its vectors is kept and not lifted again (use --redo to force).
+With --repair-from <triage.json> it lifts nothing new: for every routine with calls the triage found probably real, it
+puts the current C into a work directory, writes failure.txt for the first such call and runs repair rounds.
 Routines are processed in dependency waves (callees first); routines in a wave run in parallel. The lifted C goes
 straight to the output package (config.SRC for .c/.h, config.NOTES_DIR for .notes.md), which is also where the headers
 of already lifted callees are looked up. The run directory (--out) holds the work directories and report.json/md.
@@ -14,8 +18,9 @@ usage: python3 -m nesrecomp.lift.lift [options] [label ...]      (default: every
    e.g. python3 -m nesrecomp.lift.lift --model claude-sonnet-5 --jobs 3 sub_E148 sub_D1EB sub_DDC9
 (normally started through `python3 -m nesrecomp lift`)
 
-Requires: python3, a C compiler (gcc or clang), the copilot CLI logged in (or COPILOT_GITHUB_TOKEN set), and
-<WORK>/vectors/vectors_all.bin + vectors.json (stages record and fuzz).
+Requires: python3, a C compiler (gcc or clang), the agent CLI (Gemini CLI with GEMINI_API_KEY, or the copilot CLI logged
+in), and
+<WORK>/vectors/vectors_all.bin + vectors.json (stage tests).
 """
 import argparse
 import concurrent.futures as cf
@@ -27,7 +32,7 @@ import subprocess
 import sys
 import time
 
-from nesrecomp import config
+from nesrecomp import config, llm
 from nesrecomp.lift import facts, units
 from nesrecomp.machine.asm_model import Asm
 
@@ -134,23 +139,11 @@ def build_prompt(template, label, have, missing, cc, body_text):
             .replace("{ASM_FILE}", config.ASM_FILE).replace("{RAM_HEADER}", config.RAM_HEADER))
 
 
-def run_copilot(args, wd, prompt, continue_session):
-    # -s would hide the usage statistics at the end of the output; keep them so the cost of each run is on record
-    cmd = [args.cli, "-p", prompt, "--no-ask-user", "--no-color", "--no-auto-update", "--disable-builtin-mcps",
-           "--allow-tool=" + config.COPILOT_ALLOW, "--deny-tool=" + config.COPILOT_DENY, "--log-dir", os.path.join(wd, "logs"),
-           "--model", args.model, "--reasoning-effort", args.effort, "--context", args.context]
-    if args.max_credits:
-        cmd += ["--max-ai-credits", str(args.max_credits)]
-    if continue_session:
-        cmd += ["--continue"]
-    if args.dry_run:
-        log("DRY RUN: would run in %s:\n  %s" % (wd, " ".join(c if len(c) < 60 else c[:57] + "..." for c in cmd)))
-        return 0, "(dry run)"
-    try:
-        r = subprocess.run(cmd, cwd=wd, capture_output=True, text=True, timeout=args.timeout)
-    except subprocess.TimeoutExpired:
-        return 124, "copilot timed out after %ds" % args.timeout
-    return r.returncode, (r.stdout + ("\n[stderr]\n" + r.stderr if r.returncode else "")).strip()
+def run_agent(args, wd, prompt, continue_session, repair=False, purpose="lift", meta=None):
+    """One call of the LLM agent in the work directory (nesrecomp/llm.py); the usage statistics stay in the answer.
+    Repair rounds use args.repair_model. Every call goes into the LLM call log (config.LLM_LOG)."""
+    return llm.run_agent(args, wd, prompt, continue_session, shell=llm.DEFAULT_SHELL, log_fn=log, repair=repair,
+                         purpose=purpose, meta=meta)
 
 
 def compile_check(cc, wd, label):
@@ -191,7 +184,7 @@ def needed_sources(asm, label):
     return srcs, missing
 
 
-def run_harness(cc, label, vectors, asm):
+def run_harness(cc, label, vectors, asm, list_bad=False):
     bd = os.path.join(config.BUILD, label)
     os.makedirs(bd, exist_ok=True)
     srcs, missing = needed_sources(asm, label)
@@ -206,7 +199,10 @@ def run_harness(cc, label, vectors, asm):
     if r.returncode:
         return False, "compile (harness build) failed:\n" + (r.stdout + r.stderr)[-3000:]
     try:
-        t = subprocess.run([exe, vectors, label], capture_output=True, text=True, timeout=900)
+        env = dict(os.environ)
+        if list_bad:
+            env["NESRECOMP_LIST_BAD"] = "1"      # one "BAD <label> <vector> <real|fuzz> <mismatch|crash>" line per failing call
+        t = subprocess.run([exe, vectors, label], capture_output=True, text=True, timeout=900, env=env)
     except subprocess.TimeoutExpired:
         return False, "harness timed out"
     except OSError as e:
@@ -219,24 +215,59 @@ def run_harness(cc, label, vectors, asm):
     return ok, text
 
 
-def failure_report(kind, text, vectors, label):
+def failure_report(kind, text, vectors, label, vector=None):
+    """failure.txt for a repair round: the harness output and the original's behaviour on one failing call (the first
+    one in the harness output, or `vector` when the triage chose it)."""
     lines = ["Failure kind: %s" % kind, "", text[-6000:], ""]
     m = re.search(r"FAIL \S+ vector (\d+)", text)
-    if m:
-        ex = subprocess.run([sys.executable, "-m", "nesrecomp.vectors.explain", m.group(1), "--trace", "150",
+    idx = str(vector) if vector is not None else (m.group(1) if m else None)
+    if idx is not None:
+        ex = subprocess.run([sys.executable, "-m", "nesrecomp.vectors.explain", idx, "--trace", "150",
                              "--vectors", vectors], capture_output=True, text=True, cwd=config.REPO,
                             env=config.subprocess_env())
-        lines += ["==== details of the first failing vector (original 6502 behaviour) ====", ex.stdout[-9000:]]
+        lines += ["==== details of %s vector %s (original 6502 behaviour) ====" % (
+            "the chosen" if vector is not None else "the first failing", idx), ex.stdout[-9000:]]
     return "\n".join(lines)
 
 
-def process(label, args, asm, deps, cc, template, repair_tpl, vectors):
+def already_passes(cc, label, vectors, asm):
+    """True when the lifted C of `label` exists in the package, compiles and passes the harness."""
+    if not os.path.exists(os.path.join(config.SRC, label + ".c")):
+        return False, ""
+    ok, _ = compile_check_pkg(cc, label)
+    if not ok:
+        return False, ""
+    ok, text = run_harness(cc, label, vectors, asm)
+    line = next((l for l in text.split("\n") if l.startswith(label)), "")
+    return ok, line.strip()
+
+
+def process(label, args, asm, deps, cc, template, repair_tpl, vectors, repair=None):
+    """Lift one routine (or, with `repair` = {"vector": N, "why": text}, repair its existing C for that call)."""
     t0 = time.time()
     res = dict(label=label, status="error", rounds=0, notes="")
+    if repair is None and not args.redo and not args.dry_run and not args.fake_from:
+        ok, line = already_passes(cc, label, vectors, asm)
+        if ok:
+            res.update(status="kept", harness=line, notes="already lifted and passing (use --redo to lift again)")
+            res["seconds"] = round(time.time() - t0)
+            return res
     wd, have = make_workdir(args.out, label, deps[label], cc, asm)
     missing = sorted(set(deps[label]) - set(have))
     body_text = read(os.path.join(config.FACTS, label + ".md"))
     prompt = build_prompt(template, label, have, missing, cc, body_text)
+    if repair is not None:
+        # start from the current C: copy it into the work directory and explain the chosen failing call
+        for ext, src_dir in ((".c", config.SRC), (".h", config.SRC), (".notes.md", config.NOTES_DIR)):
+            src = os.path.join(src_dir, label + ext)
+            if os.path.exists(src):
+                shutil.copy(src, os.path.join(wd, "lifted", label + ext))
+        _, text = run_harness(cc, label, vectors, asm) if not args.dry_run else (False, "(dry run)")
+        why = "Triage: %s\n\n" % repair["why"]
+        open(os.path.join(wd, "failure.txt"), "w").write(
+            why + failure_report("test (chosen by the triage)", text, vectors, label, vector=repair["vector"]))
+        prompt = repair_tpl.replace("{LABEL}", label).replace("{CC}", cc).replace("{ROUND}", "1").replace(
+            "{MAX_ROUNDS}", str(args.rounds))
     open(os.path.join(wd, "prompt.txt"), "w").write(prompt)
     for rnd in range(1, args.rounds + 1):
         res["rounds"] = rnd
@@ -249,23 +280,40 @@ def process(label, args, asm, deps, cc, template, repair_tpl, vectors):
         else:
             p = prompt if rnd == 1 else repair_tpl.replace("{LABEL}", label).replace("{CC}", cc).replace(
                 "{ROUND}", str(rnd)).replace("{MAX_ROUNDS}", str(args.rounds))
-            log("%s: round %d, calling copilot" % (label, rnd))
-            rc, msg = run_copilot(args, wd, p, continue_session=rnd > 1)
+            is_repair = rnd > 1 or repair is not None
+            log("%s: %sround %d, calling %s %s" % (label, "repair " if repair else "", rnd, args.llm,
+                                                  args.repair_model if is_repair else args.model))
+            purpose = "triage-repair" if repair is not None else ("repair" if rnd > 1 else "lift")
+            meta = dict(routine=label, round=rnd, max_rounds=args.rounds, callees_lifted=have, callees_missing=missing)
+            if repair is not None:
+                meta.update(triage_vector=repair["vector"])
+            rc, msg = run_agent(args, wd, p, continue_session=rnd > 1, repair=is_repair, purpose=purpose, meta=meta)
+            res.setdefault("models", []).append(args.repair_model if is_repair else args.model)
         open(os.path.join(wd, "agent_round%d.txt" % rnd), "w").write(msg)
         res["usage"] = "\n".join(msg.strip().split("\n")[-8:])   # the CLI's token/credit summary, if printed
         if args.dry_run:
             res["status"] = "dry-run"
             break
         res["agent_exit"] = rc
+
+        def outcome(result, detail=""):
+            """What the round's C did in the checks, next to its call in the LLM call log."""
+            if not args.fake_from:
+                llm.log_call(dict(kind="outcome", time=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), game=config.GAME,
+                                  purpose=purpose, routine=label, round=rnd, model=res["models"][-1], result=result,
+                                  detail=detail[-4000:]))
+
         cfile = os.path.join(wd, "lifted", label + ".c")
         if not os.path.exists(cfile):
             res["notes"] = "agent produced no lifted/%s.c (exit %s)" % (label, rc)
             open(os.path.join(wd, "failure.txt"), "w").write("Failure kind: missing file\nlifted/%s.c does not exist." % label)
+            outcome("missing-file")
             continue
         ok, text = compile_check(cc, wd, label)
         if not ok:
             open(os.path.join(wd, "failure.txt"), "w").write(failure_report("compile", text, vectors, label))
             res["notes"] = "compile failed"
+            outcome("compile-failed", text)
             continue
         os.makedirs(config.SRC, exist_ok=True)
         os.makedirs(config.NOTES_DIR, exist_ok=True)
@@ -276,6 +324,7 @@ def process(label, args, asm, deps, cc, template, repair_tpl, vectors):
         ok, text = run_harness(cc, label, vectors, asm)
         summary = [l for l in text.split("\n") if l.startswith(label)]
         res["harness"] = summary[0].strip() if summary else text.split("\n")[-1][:120]
+        outcome("pass" if ok else "tests-failed", text)
         if ok:
             res["status"] = "pass"
             mm = re.search(r"pass (\d+) / (\d+)", res.get("harness", ""))
@@ -295,29 +344,39 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("labels", nargs="*", help="default: every routine in config.LABELS")
     ap.add_argument("--out", default=os.path.join(config.WORK, "lift"), help="run directory: work dirs and report")
-    ap.add_argument("--cli", default=os.environ.get("COPILOT", "copilot"))
-    ap.add_argument("--model", default=os.environ.get("COPILOT_MODEL", config.COPILOT_MODEL),
-                    help="default: %s (the project's chosen model)" % config.COPILOT_MODEL)
-    ap.add_argument("--effort", default=os.environ.get("COPILOT_EFFORT", config.COPILOT_EFFORT),
-                    help="reasoning effort (default: %s)" % config.COPILOT_EFFORT)
-    ap.add_argument("--context", default=os.environ.get("COPILOT_CONTEXT", config.COPILOT_CONTEXT),
-                    help="context window: default|long_context (default: %s, the 1M window)" % config.COPILOT_CONTEXT)
+    llm.add_arguments(ap)
     ap.add_argument("--rounds", type=int, default=config.LIFT_ROUNDS, help="max attempts per routine (1 + repairs)")
     ap.add_argument("--jobs", type=int, default=config.LIFT_JOBS, help="parallel routines per wave")
-    ap.add_argument("--timeout", type=int, default=1200, help="seconds per copilot call")
+    ap.add_argument("--timeout", type=int, default=1200, help="seconds per agent call")
     ap.add_argument("--max-credits", type=int, default=None)
     ap.add_argument("--vectors", default=os.path.join(config.VECTORS, "vectors_all.bin"))
-    ap.add_argument("--dry-run", action="store_true", help="build work directories and show the command; do not call copilot")
-    ap.add_argument("--fake-from", default=None, help="copy lifted files from this directory instead of calling copilot "
+    ap.add_argument("--dry-run", action="store_true", help="build work directories and show the command; do not call the agent")
+    ap.add_argument("--fake-from", default=None, help="copy lifted files from this directory instead of calling the agent "
                     "(tests the harness side of the pipeline without an LLM)")
-    args = ap.parse_args()
+    ap.add_argument("--redo", action="store_true", help="lift again routines that already pass")
+    ap.add_argument("--repair-from", default=None, metavar="TRIAGE_JSON",
+                    help="repair the routines with calls the triage found probably real (see check/triage.py)")
+    args = llm.finish_arguments(ap.parse_args())
+    repairs = {}
+    if args.repair_from:
+        tri = json.load(open(args.repair_from))
+        for lab, r in tri["routines"].items():
+            pr = [c for c in r["calls"] if c["verdict"] == "probably-real"]
+            if pr and (not args.labels or lab in args.labels):
+                repairs[lab] = dict(vector=pr[0]["vector"], why="%d call(s) of this routine fail on input values that "
+                                    "also occur in real calls, so they are probably real differences; vector %d is "
+                                    "one of them." % (len(pr), pr[0]["vector"]))
+        args.labels = sorted(repairs)
+        if not args.labels:
+            print("nothing to repair: no probably-real calls in %s" % args.repair_from)
+            sys.exit(0)
     args.labels = args.labels or list(config.LABELS)
     args.out = os.path.abspath(args.out)
     os.makedirs(args.out, exist_ok=True)
-    if not args.dry_run and not args.fake_from and not shutil.which(args.cli) and not os.path.exists(args.cli):
-        sys.exit("copilot CLI not found; use --cli PATH, --dry-run or --fake-from")
+    if not args.dry_run and not args.fake_from and llm.problem(args):
+        sys.exit("%s; or use --dry-run or --fake-from" % llm.problem(args))
     if not args.dry_run and not os.path.exists(args.vectors):
-        sys.exit("%s not found: run the record and fuzz stages first" % args.vectors)
+        sys.exit("%s not found: run the tests stage first" % args.vectors)
     cc = find_cc()
     asm = Asm()
     units.write_units(asm)
@@ -335,7 +394,8 @@ def main():
     results = []
     for w in plan:
         with cf.ThreadPoolExecutor(max_workers=args.jobs) as ex:
-            futs = [ex.submit(process, l, args, asm, deps, cc, template, repair_tpl, args.vectors) for l in w]
+            futs = [ex.submit(process, l, args, asm, deps, cc, template, repair_tpl, args.vectors, repairs.get(l))
+                    for l in w]
             for f in futs:
                 try:
                     r = f.result()
@@ -347,12 +407,13 @@ def main():
                 log("%-42s %-8s rounds=%d %s %s" % (r["label"], r["status"], r["rounds"], r.get("harness", ""), r["notes"]))
     json.dump(results, open(os.path.join(args.out, "report.json"), "w"), indent=1)
     with open(os.path.join(args.out, "report.md"), "w") as fh:
-        fh.write("| routine | status | rounds | seconds | harness line | notes |\n|---|---|---|---|---|---|\n")
+        fh.write("| routine | status | rounds | models | seconds | harness line | notes |\n|---|---|---|---|---|---|---|\n")
         for r in results:
-            fh.write("| %s | %s | %d | %s | %s | %s |\n" % (r["label"], r["status"], r["rounds"], r.get("seconds", ""),
-                                                          r.get("harness", ""), r["notes"]))
+            fh.write("| %s | %s | %d | %s | %s | %s | %s |\n" % (r["label"], r["status"], r["rounds"],
+                                                               ", ".join(r.get("models", [])), r.get("seconds", ""),
+                                                               r.get("harness", ""), r["notes"]))
     log("report: %s" % os.path.join(args.out, "report.md"))
-    sys.exit(0 if all(r["status"] in ("pass", "dry-run") for r in results) else 1)
+    sys.exit(0 if all(r["status"] in ("pass", "kept", "dry-run") for r in results) else 1)
 
 
 if __name__ == "__main__":

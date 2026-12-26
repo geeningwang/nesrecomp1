@@ -6,7 +6,8 @@ builds the C harness with the routine and its lifted callees and replays all of 
 the harness cannot start.
 
 usage: python3 -m nesrecomp.check.verify [--labels "a b c"] [--out DIR] [--jobs N]
-Writes <out>/final_verification.md and final_verification.json (default <out>: <WORK>/results).
+Writes <out>/final_verification.md and final_verification.json (default <out>: <WORK>/results). The JSON lists every
+failing call of every routine (`bad`: vector index, real|fuzz, mismatch|crash): the input of the triage (check/triage.py).
 """
 import argparse
 import concurrent.futures as cf
@@ -23,19 +24,22 @@ from nesrecomp.machine.asm_model import Asm
 def verify_one(cc, label, vectors, asm):
     ok, text = compile_check_pkg(cc, label)
     if not ok:
-        return dict(label=label, status="fail", passed=0, total=0, note="compile failed: " + text[-300:])
-    ok, text = run_harness(cc, label, vectors, asm)
+        return dict(label=label, status="fail", passed=0, total=0, bad=[], note="compile failed: " + text[-300:])
+    ok, text = run_harness(cc, label, vectors, asm, list_bad=True)
+    bad = [[int(m.group(1)), m.group(2), m.group(3)]
+           for m in re.finditer(r"^BAD \S+ (\d+) (real|fuzz) (mismatch|crash)$", text, re.M)]
     line = next((l for l in text.split("\n") if l.startswith(label)), "")
     m = re.search(r"pass (\d+) / (\d+)", line)
     passed, total = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
     note = "" if ok else (line or text.split("\n")[-1])[:200]
     m2 = re.search(r"mismatches: (\d+) real, (\d+) fuzz", text)
     if not ok and m2 and m2.group(1) == "0":
-        # fuzz-only mismatches: the mutated states are unreachable in the game (see the routine's notes)
-        return dict(label=label, status="fuzz-only", passed=passed, total=total, note="0 real, %s fuzz mismatches" % m2.group(2))
+        # 0 failures on real calls, some on generated calls: the triage decides what they mean
+        return dict(label=label, status="fuzz-only", passed=passed, total=total, bad=bad,
+                    note="0 real, %s fuzz mismatches" % m2.group(2))
     if ok and total != passed:
-        note = "%d fuzz vectors hit UB (out-of-domain state)" % (total - passed)
-    return dict(label=label, status="pass" if ok else "fail", passed=passed, total=total, note=note)
+        note = "%d generated calls crash (UB); see the triage" % (total - passed)
+    return dict(label=label, status="pass" if ok else "fail", passed=passed, total=total, bad=bad, note=note)
 
 
 def main():
@@ -48,7 +52,8 @@ def main():
     labels = [l for l in (args.labels.split() if args.labels else config.LABELS)
               if os.path.exists(os.path.join(config.SRC, l + ".c"))]
     if not os.path.exists(args.vectors):
-        sys.exit("%s not found: run the record and fuzz stages first" % args.vectors)
+        print("%s not found: run the tests stage first" % args.vectors)
+        sys.exit(2)
     cc = find_cc()
     asm = Asm()
     rows = []
@@ -60,7 +65,8 @@ def main():
             except CannotRun as e:
                 for g in futs:
                     g.cancel()
-                sys.exit("error: %s" % e)
+                print("error: %s" % e)
+                sys.exit(2)          # 2: could not verify at all (1: some routine fails)
             rows.append(r)
             print("%-45s %-5s %d / %d %s" % (r["label"], r["status"], r["passed"], r["total"], r["note"]), flush=True)
     os.makedirs(args.out, exist_ok=True)

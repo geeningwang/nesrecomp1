@@ -8,7 +8,8 @@ It then keeps a small, path-diverse subset of calls as binary test vectors for t
 record: states, liveness masks, the order and values of the PPU/APU/pad accesses of the call (zero events for a routine
 that never touches hardware) and the address the unit ended by jumping to (0 = RTS/RTI).
 
-usage: python3 -m nesrecomp.vectors.record [--frames 36000] [--allow-nmi] [label ...]   (default: every routine in config.LABELS)
+usage: python3 -m nesrecomp.vectors.record [--frames N] [--allow-nmi] [label ...]   (--frames 0 or none: the whole movie)
+         (default: every routine in config.LABELS)
 writes <WORK>/vectors/vectors.bin and vectors.json
 """
 import argparse
@@ -136,6 +137,8 @@ def main():
     asm = Asm()
     fids = {asm.addr(f): i for i, f in enumerate(args.funcs)}
     pads = load_fm2(config.MOVIE)
+    args.frames = args.frames or len(pads)          # 0: the whole movie
+    print("movie %s: %d frames; playing %d" % (os.path.basename(config.MOVIE), len(pads), args.frames), flush=True)
     m = Machine(config.ROM, pads)
     m.log_io = True
     cpu = m.cpu

@@ -1,0 +1,4 @@
+{
+  "_about": "Triage verdicts of Pac-Man (see nesrecomp/check/triage.py). Each entry: routine, input ($XXXX RAM byte or A/X/Y), values the game can have there (e.g. \"0-3\" or \"$00,$02\"), reason (evidence from the code, with addresses), reviewed (only true entries count). The lift stage writes proposals to <WORK>/results/verdicts_proposed.json.",
+  "verdicts": []
+}

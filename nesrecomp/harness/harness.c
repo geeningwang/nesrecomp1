@@ -7,6 +7,9 @@
  * The harness loads the entry RAM image into `g`, calls the adapter, and compares:
  *   - RAM, except the stack page, and except scratch bytes $00-$15 that the caller did not read after the return,
  *   - the registers/flags the caller read after the return and that the routine wrote (out_mask).
+ *
+ * With the environment variable NESRECOMP_LIST_BAD set, it also prints one line per failing call, for the triage
+ * (nesrecomp/check/triage.py):   BAD <label> <vector index> <real|fuzz> <mismatch|crash>
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -115,6 +118,7 @@ int main(int argc, char **argv) {
     unsigned pass[NFUNC] = {0}, fail[NFUNC] = {0}, shown[NFUNC] = {0}, total[NFUNC] = {0};
     unsigned fail_real[NFUNC] = {0}, fail_fuzz[NFUNC] = {0}, crash_real[NFUNC] = {0}, crash_fuzz[NFUNC] = {0};
     Record *rec = malloc(sizeof *rec);
+    const int list_bad = getenv("NESRECOMP_LIST_BAD") != NULL;
     for (uint32_t i = 0; i < n; i++) {
         if (fread(rec, sizeof *rec, 1, f) != 1) { fprintf(stderr, "truncated file\n"); return 2; }
         uint32_t hdr[2];
@@ -143,8 +147,10 @@ int main(int argc, char **argv) {
                 fail[id]++;
                 shown[id]++;
                 if (rec->pad) fail_fuzz[id]++; else fail_real[id]++;
+                if (list_bad) printf("BAD %s %u %s mismatch\n", table[id].label, i, rec->pad ? "fuzz" : "real");
             } else {
                 if (rec->pad) crash_fuzz[id]++; else crash_real[id]++;
+                if (list_bad) printf("BAD %s %u %s crash\n", table[id].label, i, rec->pad ? "fuzz" : "real");
                 if (crash_real[id] + crash_fuzz[id] <= 3)
                     printf("CRASH %s vector %u (%s): sanitizer abort or signal (status %d)\n", table[id].label, i,
                            rec->pad ? "fuzz" : "real", st);

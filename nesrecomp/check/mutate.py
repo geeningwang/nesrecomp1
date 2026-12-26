@@ -77,7 +77,7 @@ def run(label):
     except subprocess.TimeoutExpired:
         return 1
     except OSError as e:
-        sys.exit("error: cannot start %s: %s. Run the mutate stage on a host that may execute freshly built programs." % (EXE, e))
+        sys.exit("error: cannot start %s: %s. Run `check --mutate` on a host that may execute freshly built programs." % (EXE, e))
     if r.returncode < 0 and not (r.stdout or r.stderr):
         sys.exit("error: %s was killed by signal %d before it printed anything. This host probably does not allow freshly "
                  "built programs to run; use a host that does." % (EXE, -r.returncode))

@@ -2,13 +2,16 @@
 
 Writes only the files it owns: include/ (the four headers), ROUTINE_MAP.md (original label to C function, instruction
 count and vectors passed), program/ (the generated pacman_main.c, main.h, trace_test.c, build_and_test.sh and
-trace.bin.gz from <WORK>/trace.bin when it exists) and verification/final_verification.json|md. The lifted src/ and
+trace.bin.gz from <WORK>/trace.bin when it exists) and verification/ (final_verification.json|md and the
+triage, triage.json|md, when they exist) and verification/reports/ (the stage logs of <WORK>/logs, the lift report,
+the test-call coverage, the LLM usage summary). The lifted src/ and
 notes/ are written by lift/lift.py. It never touches platform/, web/, assets/, README*.md or the Makefile of the package.
 
 usage: python3 -m nesrecomp.package [--verification FILE] [--out DIR]
        defaults: <WORK>/results/final_verification.json, config.PKG
 """
 import argparse
+import glob
 import gzip
 import json
 import os
@@ -59,7 +62,7 @@ def main():
     if os.path.exists(args.verification):
         rows = {r["label"]: r for r in json.load(open(args.verification))}
     else:
-        print("warning: %s not found (run the verify stage); vectors passed will be '-'" % args.verification)
+        print("warning: %s not found (run the lift or check stage); vectors passed will be '-'" % args.verification)
     out = os.path.abspath(args.out)
     for sub in ("include", "program", "verification"):
         os.makedirs(os.path.join(out, sub), exist_ok=True)
@@ -67,7 +70,7 @@ def main():
         shutil.copy(config.include_file(h), os.path.join(out, "include", h))
     gen = os.path.join(config.INCLUDE_GEN, "pacman_units.h")
     if not os.path.exists(gen):
-        sys.exit("%s not found: run the units stage first" % gen)
+        sys.exit("%s not found: run the tests stage first" % gen)
     shutil.copy(gen, os.path.join(out, "include", "pacman_units.h"))
 
     labels = sorted(f[:-2] for f in os.listdir(config.SRC) if f.endswith(".c"))
@@ -105,12 +108,27 @@ def main():
         with open(config.TRACE, "rb") as fi, gzip.GzipFile(os.path.join(prog, "trace.bin.gz"), "wb", 9, mtime=0) as fo:
             shutil.copyfileobj(fi, fo)
     else:
-        print("warning: %s not found (run the trace stage); program/trace.bin.gz not written" % config.TRACE)
+        print("warning: %s not found (run the check stage); program/trace.bin.gz not written" % config.TRACE)
 
-    for f in ("final_verification.json", "final_verification.md"):
+    for f in ("final_verification.json", "final_verification.md", "triage.json", "triage.md", "verdicts_proposed.json"):
         s = os.path.join(os.path.dirname(args.verification), f)
         if os.path.exists(s):
             shutil.copy(s, os.path.join(out, "verification", f))
+    # the evidence of the run: stage logs, the lift report, the test-call coverage, the LLM usage; everything in the
+    # output folder except docs/ is written by this repository's tools
+    rep = os.path.join(out, "verification", "reports")
+    os.makedirs(rep, exist_ok=True)
+    for src, name in [(p, os.path.basename(p)) for p in sorted(glob.glob(os.path.join(config.LOGS, "*.log")))] + [
+            (os.path.join(config.WORK, "lift", "report.md"), "lift_report.md"),
+            (os.path.join(config.WORK, "lift", "report.json"), "lift_report.json"),
+            (os.path.join(config.VECTORS, "coverage.json"), "vector_coverage.json"),
+            (os.path.join(config.VECTORS, "vectors.json"), "vectors_recorded.json")]:
+        if os.path.exists(src):
+            shutil.copy(src, os.path.join(rep, name))
+    if os.path.exists(config.LLM_LOG):
+        from nesrecomp import llm
+        with open(os.path.join(rep, "llm_usage.txt"), "w") as fh:
+            fh.write(llm.summary() + "\n")
     print("package: %d units, %d lines of C -> %s" % (len(labels), total_lines, out))
 
 

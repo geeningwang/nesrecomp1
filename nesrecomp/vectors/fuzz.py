@@ -5,6 +5,8 @@
 2. Mutates the inputs of recorded calls (registers the routine reads, RAM bytes it reads before writing) and keeps the
    mutants that execute instructions no real call executed. The expected result is whatever the 6502 code does.
    These "fuzz" vectors cover paths real play did not reach (for example sub_E148's letter case).
+   Mutated values stay inside the value ranges of the game profile (DOMAIN, LOCAL_DOMAIN) and of the reviewed triage
+   verdicts in games/<game>/verdicts.json (merged into LOCAL_DOMAIN and REG_DOMAIN by config.py).
 
 All vectors are VEC2 records (with the hardware event list and the exit address). A replay reads the recorded events
 back; generated vectors use a read policy ($2002 vblank bit, random $2007/pad bits) and store the values they used.
@@ -21,7 +23,7 @@ import re
 import struct
 
 from nesrecomp import config
-from nesrecomp.config import DOMAIN, LOCAL_DOMAIN, SCRATCH_TOP
+from nesrecomp.config import DOMAIN, LOCAL_DOMAIN, REG_DOMAIN, SCRATCH_TOP
 from nesrecomp.machine.asm_model import Asm
 from nesrecomp.machine.cpu6502 import CPU
 from nesrecomp.machine.nes_lite import norm_addr, page_hash
@@ -419,6 +421,9 @@ def main():
                         if (s["in_m"] >> j) & 1:
                             regs[j] = (random.choice(real_vals[j]) if j in idx_regs else
                                        random.choice((0, 1, 9, 10, 15, 0x7F, 0x80, 0xFF, random.randrange(256))))
+                            rdom = REG_DOMAIN.get(f["label"], {}).get(j)     # from reviewed triage verdicts
+                            if rdom is not None and regs[j] not in rdom:
+                                regs[j] = random.choice(rdom)
                 if (s["in_m"] >> 3) & 1:
                     regs[3] = (regs[3] & ~1) | random.randrange(2)
             io = mk_io()

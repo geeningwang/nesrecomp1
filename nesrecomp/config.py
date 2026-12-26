@@ -45,6 +45,73 @@ def _load_profile():
 _profile = _load_profile()
 globals().update({k: v for k, v in vars(_profile).items() if not k.startswith("_")})
 
+# --- triage verdicts -------------------------------------------------------------------------------------------------
+# games/<game>/verdicts.json holds the verdicts of the triage (check/triage.py): "this input of this routine never has
+# these values in the game", with the reason. Only verdicts with "reviewed": true count. Each one narrows the value range
+# the test generator may use for that input (LOCAL_DOMAIN for RAM bytes, REG_DOMAIN for A/X/Y), so the next `tests` run
+# no longer makes such calls, and the triage marks old calls outside the range as impossible.
+VERDICTS_FILE = os.path.join(GAME_DIR, "verdicts.json")
+REG_NAMES = ("A", "X", "Y")
+
+
+def parse_input(text):
+    """'$0089' -> ('ram', 0x89); 'A'/'X'/'Y' -> ('reg', 0/1/2)."""
+    t = text.strip().upper()
+    if t in REG_NAMES:
+        return "reg", REG_NAMES.index(t)
+    if t.startswith("$"):
+        a = int(t[1:], 16)
+        if 0 <= a < 0x800:
+            return "ram", a
+    raise ValueError("bad verdict input %r (use $XXXX for RAM below $0800, or A, X, Y)" % text)
+
+
+def parse_values(text):
+    """'0-3', '$00-$03', '0,2,4' or '0-3,8' -> a frozenset of byte values."""
+    out = set()
+    for part in str(text).split(","):
+        part = part.strip().replace("$", "0x")
+        if not part:
+            continue
+        lo, _, hi = part.partition("-")
+        lo = int(lo, 0)
+        hi = int(hi, 0) if hi else lo
+        if not 0 <= lo <= hi <= 0xFF:
+            raise ValueError("bad verdict values %r" % text)
+        out.update(range(lo, hi + 1))
+    if not out:
+        raise ValueError("empty verdict values %r" % text)
+    return frozenset(out)
+
+
+def load_verdicts(path=None):
+    """The reviewed verdicts as a list of dicts with parsed 'kind', 'where' and 'allowed'."""
+    import json
+    path = path or VERDICTS_FILE
+    if not os.path.exists(path):
+        return []
+    out = []
+    for v in json.load(open(path)).get("verdicts", []):
+        if not v.get("reviewed"):
+            continue
+        kind, where = parse_input(v["input"])
+        out.append(dict(v, kind=kind, where=where, allowed=parse_values(v["values"])))
+    return out
+
+
+VERDICTS = load_verdicts()
+LOCAL_DOMAIN = {k: dict(v) for k, v in globals().get("LOCAL_DOMAIN", {}).items()}
+REG_DOMAIN = {}
+for _v in VERDICTS:
+    if _v["kind"] == "ram":
+        _d = LOCAL_DOMAIN.setdefault(_v["routine"], {})
+        _old = _d.get(_v["where"])
+        _d[_v["where"]] = tuple(sorted(_v["allowed"] & set(_old) if _old is not None else _v["allowed"]))
+    else:
+        _d = REG_DOMAIN.setdefault(_v["routine"], {})
+        _old = _d.get(_v["where"])
+        _d[_v["where"]] = tuple(sorted(_v["allowed"] & set(_old) if _old is not None else _v["allowed"]))
+
 # --- paths -----------------------------------------------------------------------------------------------------------
 OUT = os.path.abspath(os.environ.get("NESRECOMP_OUT") or os.path.join(os.path.dirname(REPO), SLUG + "_review"))
 SOURCE = os.path.join(OUT, "source")
@@ -68,6 +135,12 @@ FACTS = os.path.join(WORK, "facts")
 BUILD = os.path.join(WORK, "build")
 RESULTS = os.path.join(WORK, "results")
 TRACE = os.path.join(WORK, "trace.bin")
+LOGS = os.path.join(WORK, "logs")               # one log per stage of python3 -m nesrecomp
+TRIAGE_JSON = os.path.join(RESULTS, "triage.json")
+TRIAGE_MD = os.path.join(RESULTS, "triage.md")
+VERIFY_JSON = os.path.join(RESULTS, "final_verification.json")
+LLM_LOG = os.path.abspath(os.environ.get("NESRECOMP_LLM_LOG") or os.path.join(WORK, "llm", "calls.jsonl"))   # every LLM call
+LLM_SESSIONS = os.path.join(os.path.dirname(LLM_LOG), "sessions")   # the Gemini CLI transcripts of those calls
 INCLUDE_GEN = os.path.join(WORK, "include_gen")
 REGISTRY = os.path.join(WORK, "registry.h")
 
@@ -99,7 +172,12 @@ def include_file(name):
 NESTEST_ROM = os.path.join(REPO, "tests", "data", "nestest", "nestest.nes")
 NESTEST_LOG = os.path.join(REPO, "tests", "data", "nestest", "nestest.log.txt")
 
-# --- Copilot CLI -----------------------------------------------------------------------------------------------------
+# --- the LLM agent (nesrecomp/llm.py) ----------------------------------------------------------------------------------
+LLM_BACKEND = "gemini"                # gemini (Gemini CLI, GEMINI_API_KEY) or copilot (GitHub Copilot CLI); env NESRECOMP_LLM
+GEMINI_MODEL = "gemini-helium"        # env GEMINI_MODEL: first attempt of every routine (fast, cheap)
+GEMINI_REPAIR_MODEL = "gemini-4-neon" # env GEMINI_REPAIR_MODEL: repair rounds and triage repairs (stronger)
+# chosen by a comparison on 2026-12-26 (three hard Pac-Man routines, 3 rounds each): Neon passed 2 of 3, Helium 1 (the
+# fastest and cheapest), Hydrogen 0; see docs/overview.md, section 5
 COPILOT_MODEL = "gemini-4-hydrogen"
 COPILOT_EFFORT = "medium"
 COPILOT_CONTEXT = "long_context"      # the 1M window
@@ -107,9 +185,11 @@ COPILOT_ALLOW = "write,shell(gcc:*),shell(cc:*),shell(clang:*),shell(python3:*)"
 COPILOT_DENY = "shell(rm),shell(git),shell(gcloud),shell(ssh),shell(scp),shell(curl),shell(wget),shell(sudo)"
 LIFT_ROUNDS = 3
 LIFT_JOBS = 3
+TRIAGE_ROUNDS = 1        # automatic repair passes of the lift stage for calls the triage finds probably real
 
 # --- recording and test generation -----------------------------------------------------------------------------------
-RECORD_FRAMES = 36000
+RECORD_FRAMES = 0         # frames of the movie that record and trace play; 0 = the whole movie (Pac-Man: 113,002 frames,
+                          # 31 minutes; the run of 2026-12-26 used the first 36,000)
 FUZZ_ATTEMPTS = 4000
 FUZZ_BORROW = 12
 

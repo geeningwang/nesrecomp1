@@ -1,7 +1,7 @@
 """Record the whole-program trace of the original game: every PPU/APU/pad access in order, plus a RAM hash at the start
 of each NMI. The C program built from the lifted code is replayed against it (harness/trace_test.c).
 
-usage: python3 -m nesrecomp.vectors.trace [--frames 36000] [--out <WORK>/trace.bin]
+usage: python3 -m nesrecomp.vectors.trace [--frames N] [--out <WORK>/trace.bin]   (--frames 0 or none: the whole movie)
 
 Format: "TRC1", u32 event count, then events of 8 bytes: u8 kind (0 read, 1 write, 2 NMI marker), u8 value,
 u16 address, u32 aux (OAM DMA page hash, or the RAM hash for a marker). The RAM hash is FNV-1a over $0000-$07FF
@@ -30,6 +30,7 @@ def main():
     ap.add_argument("--out", default=config.TRACE)
     args = ap.parse_args()
     pads = load_fm2(config.MOVIE)
+    args.frames = args.frames or len(pads)          # 0: the whole movie
     m = Machine(config.ROM, pads)
     m.log_io = True
     orig_nmi = m._nmi

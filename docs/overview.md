@@ -1,97 +1,283 @@
-# How nesrecomp works
+# How nesrecomp1 works
 
-nesrecomp takes the disassembly of one NES game and produces, for that game:
+nesrecomp1 takes the disassembly of one NES game and produces, for that game:
 
 1. **readable C**, one function per assembly routine, with structured control flow and a named RAM layout (`lifted_c/src`);
-2. **evidence** that this C behaves like the original 6502 code (test vectors, a whole-program replay, a mutation test);
-3. a **playable front end** (picture, sound, controllers; SDL2 window or WebAssembly page).
+2. **evidence** that this C behaves like the original 6502 code (test calls, a triage of every failing call, a whole-program
+   replay, optionally a mutation test);
+3. a **playable front end** (picture, sound, controllers; SDL2 window or WebAssembly page). Today an LLM writes it
+   (`package --frontend`); it is to be replaced by a shared, hand-written runtime ([roadmap.md](roadmap.md), step L2).
 
-An LLM writes all of the C. Tools that are written once, by hand, and contain no LLM decide whether the C is accepted.
+An LLM writes all of the C (through the Gemini CLI or the GitHub Copilot CLI, section 5). Tools that are written once, by hand, and contain no LLM decide whether the C is accepted.
 
 ## 1. Who writes what
 
 | Output | Written by | Accepted when |
 |---|---|---|
-| `lifted_c/src/*.c`, `notes/*.md` | GitHub Copilot CLI (`lift` stage), one agent per routine | the C harness replays every recorded and fuzzed call of the routine against it (`verify`), and the whole program reproduces the recorded trace (`trace`) |
-| `lifted_c/platform/pacman_play.c`, `web/index.html`, `web/build_web.sh`, `Makefile` | GitHub Copilot CLI (`platform` stage), from `nesrecomp/frontend/SPEC.md` | `nesrecomp/frontend/check.py` passes: builds, pictures equal to the reference frames, sound, command line |
-| vectors, fact sheets, headers, harness, trace, spec, prompts | the tools of this repository (Python and C, no LLM) | nestest, oracle replay of every recorded call (`check`, `fuzz`) |
+| `lifted_c/src/*.c`, `notes/*.md` | the LLM agent (`lift` stage, section 5), one agent per routine | the C harness replays every recorded and generated call of the routine; no real call fails, and every failing generated call is judged `impossible` by a reviewed verdict (triage, section 2); the whole program reproduces the recorded trace (`check`) |
+| `games/<game>/verdicts.json` | a person, from proposals of the triage (optionally drafted by the LLM agent with `--draft`) | reviewed by a person (`"reviewed": true`) |
+| `lifted_c/platform/pacman_play.c`, `web/`, `Makefile` | the LLM agent (`package --frontend`), from `nesrecomp/frontend/SPEC.md`; to be replaced (L2) | `nesrecomp/frontend/check.py` passes: builds, pictures equal to the reference frames, sound, command line |
+| vectors, fact sheets, headers, harness, trace, spec, prompts | the tools of this repository (Python and C, no LLM) | nestest, oracle replay of every recorded call (`prepare`, `tests`) |
 
-Behaviour oracle: the original 6502 code, run by `nesrecomp/machine/cpu6502.py` (compared with the nestest log by `check`).
+Behaviour oracle: the original 6502 code, run by `nesrecomp/machine/cpu6502.py` (compared with the nestest log in `prepare`).
 Picture oracle: digests of 120 frames of a 3,000-frame replay from an instruction-level NES runtime (git tag
 `pre-restructure`, `nrt_test`; verified against FCEUX), committed as `games/pacman/frontend_golden.json` (hashes only).
 
-## 2. Stages (`python3 -m nesrecomp STAGE...`)
+## 2. The workflow
 
-| Stage | What it does | Needs |
+### The whole pipeline in one picture
+
+Five stages, `python3 -m nesrecomp [stage ...]` (default: all five, in this order). `<OUT>` is the output folder (default
+`../pacman_review`), `<WORK>` the scratch folder (default `out/pacman`), see section 7.
+
+```mermaid
+flowchart LR
+    subgraph IN["Inputs"]
+        DIS["NES-Games-Disassembly/Pac-Man<br/>bank_FF.asm, bank_ram.inc, _misc/*.fm2"]
+        PROF["games/pacman/<br/>profile.py, pacman_ram.h"]
+        VER["games/pacman/verdicts.json<br/>reviewed triage verdicts"]
+        NT["tests/data/nestest"]
+    end
+
+    P["1 prepare<br/>copy disassembly, rebuild ROM,<br/>convert movie, self-test"]
+    T["2 tests<br/>record real calls, generate calls,<br/>unit list, fact sheets"]
+    L["3 lift<br/>LLM writes each routine (main cycle),<br/>verify all, triage every failing call"]
+    C["4 check<br/>all routines against all calls,<br/>whole-program trace, (--mutate)"]
+    K["5 package<br/>output folder<br/>(--frontend: LLM front end, until L2)"]
+
+    DIS --> P
+    NT --> P
+    P --> T --> L --> C --> K
+    PROF --> T
+    VER --> T
+    VER --> L
+
+    T ==> VEC[("WORK/vectors/vectors_all.bin<br/>real + generated calls,<br/>expected results from the original 6502 code")]
+    VEC ==>|"harness tests every attempt;<br/>the agent never sees the vectors"| L
+    VEC ==>|"final check"| C
+
+    L -->|"probably-real calls:<br/>automatic repair pass"| L
+    L -.->|"unobserved calls: proposals<br/>WORK/results/verdicts_proposed.json,<br/>a person reviews them"| VER
+
+    P -.-> O1["OUT/source/<br/>disassembly, rom, replay"]
+    L -.-> O4["OUT/lifted_c/src, notes<br/>WORK/results/triage.md"]
+    K -.-> O5["OUT/lifted_c/<br/>include, program, verification, ROUTINE_MAP.md"]
+```
+
+Thick arrows: how the test calls are used. `vectors_all.bin` holds every test call of every routine, the recorded (real) ones
+and the generated ones. The expected result of each call was computed by running the **original 6502 code** on it, so the
+file is the definition of "correct". `lift` (inside each attempt and in its final verification) and `check` run the lifted C
+against it; in repair rounds `vectors/explain.py` shows the agent the failing call and the original's instruction trace.
+
+The loop back to `verdicts.json` is the triage (below): when a generated call fails on an input value the game never showed,
+a person decides, with a written reason, that the game cannot have that value; the verdict narrows the value range, and the
+next `tests` run no longer generates such calls.
+
+### The main cycle: lifting one routine
+
+The heart of the pipeline is the loop inside `lift` (`nesrecomp/lift/lift.py`, function `process`). It runs once per
+routine. Routines go in **waves, callees first** (a routine is lifted only after the routines it calls, so the agent can use
+their headers and notes), up to `--jobs` routines in parallel (default 3). A routine whose C already exists and passes its
+calls is kept (`--redo` lifts it again).
+
+```mermaid
+flowchart TD
+    A["Work folder for one routine<br/>STYLE.md, fact sheet, pacman_ram.h, nes_io.h,<br/>nes_platform.h, pacman_units.h, bank_FF.asm,<br/>guide, headers and notes of lifted callees"]
+    A --> B["Round 1: LLM agent, first-attempt model<br/>(gemini-helium) with the lift prompt<br/>(lift/prompts/lift_routine.md)"]
+    B --> C{"lifted/label.c<br/>written?"}
+    C -->|no| F["failure.txt: missing file"]
+    C -->|yes| D{"compiles?<br/>-Wall -Wextra -Werror,<br/>syntax check"}
+    D -->|no| F2["failure.txt: compiler errors"]
+    D -->|yes| E["copy .c .h .notes.md into OUT/lifted_c<br/>build harness.c + this routine + its lifted callees<br/>(ASan, UBSan)"]
+    E --> G{"harness, every call of this routine<br/>in vectors_all.bin: same result as the original?<br/>(a crash on a generated call is counted,<br/>not failed; a crash on a real call fails)"}
+    G -->|yes| P["PASS: next routine"]
+    G -->|no| F3["failure.txt: harness output +<br/>first failing call explained<br/>(vectors/explain.py: inputs, expected vs got,<br/>the original's instruction trace)"]
+    F --> R{"round < 3?"}
+    F2 --> R
+    F3 --> R
+    R -->|yes| S["Next round: repair model (gemini-4-neon) with the<br/>repair prompt; a new session when the model changes,<br/>else the same session (--resume latest / --continue) (lift/prompts/repair_routine.md);<br/>the agent reads failure.txt"]
+    S --> C
+    R -->|no| X["still failing after 3 rounds:<br/>the last attempt stays in OUT/lifted_c/src;<br/>the triage decides"]
+```
+
+What the agent sees and what it does not: it gets the fact sheet (annotated source, named RAM operands, a few observed calls,
+the untested paths) and, in repair rounds, **only one failing call** with its explanation. It never gets `vectors_all.bin`
+itself, so it cannot fit the C to the tests. What decides is always the harness, never the agent's own report.
+
+Each call runs in its own child process, so undefined behaviour on an odd state cannot stop the run. A crash on a generated
+call therefore does not fail the harness, but it is listed and triaged like a mismatch.
+
+### The triage: what a failing generated call means
+
+After all routines are lifted, `lift` verifies every routine against all calls (`check/verify.py`, which lists every
+failing call) and triages each failing call (`check/triage.py`):
+
+| Verdict | When | What happens |
 |---|---|---|
-| `prepare` | copies the game's folder from the NES-Games-Disassembly clone (`NESRECOMP_DISASSEMBLY`, default `../NES-Games-Disassembly`) to `<OUT>/source/disassembly`, rebuilds the ROM (`source/rom`, SHA-1 checked), converts the movie (`source/replay`) | `ca65`, `ld65` |
-| `check` | tools, inputs, nestest (5,003 instructions) | Python 3, a C compiler |
-| `record` | plays the ROM in a small Python NES model and records real calls of the routines (VEC2 records) | Python |
-| `fuzz` | replays every real call on the Python CPU (the oracle), then mutates RAM and registers inside legal value domains, coverage-guided, and keeps the generated calls | Python |
-| `units`, `facts` | `pacman_units.h`, `registry.h`, one fact sheet per routine (annotated source, named operands, observed inputs and outputs, tables, untested paths) | Python |
-| `lift` | per routine: work folder, Copilot CLI writes `.c/.h/.notes.md`, the harness runs, on failure the failing vector and the original's trace go back to the same session (3 rounds); callees first, 3 routines in parallel | Copilot CLI, a host that may run built programs |
-| `verify` | every lifted routine against all vectors, no LLM | same |
-| `mutate` | plants small bugs in the lifted C and checks that the vectors catch them (hours) | same |
-| `trace` | records the original's whole-program trace (hardware accesses plus a RAM hash at every NMI), builds the whole lifted program with ASan/UBSan and replays the trace | same |
-| `package` | assembles `include/`, `ROUTINE_MAP.md`, `program/`, `verification/` of the output | Python |
-| `platform` | Copilot CLI writes the front end from the specification; the gate checks it; repair rounds; `--install` copies the result into `lifted_c/` | Copilot CLI, gcc, SDL2 (optional), Emscripten (optional) |
+| `real-failure` | a real call (recorded from the game) fails | always a bug in the C; the routine must be repaired |
+| `probably-real` | a generated call fails and every input value it uses (RAM bytes the original reads before writing them, registers it reads) also occurs in real calls | probably a real difference: `lift` runs `--triage-rounds` automatic repair passes (default 1) with that call (`lift.py --repair-from`) |
+| `unobserved` | a generated call fails with at least one input value that never occurs in real calls (of this routine, or of any routine if the recording never calls it) | needs a verdict: the triage writes a proposal to `<WORK>/results/verdicts_proposed.json` (`--draft`: the LLM agent drafts the reason) |
+| `impossible` | the input value lies outside a **reviewed** verdict of `games/<game>/verdicts.json` | accepted: the game cannot have this state |
 
-Default stages: `check record fuzz units lift`. A stage stops the run when it fails. Options: `--labels`, `--model`, `--effort`,
-`--context`, `--jobs`, `--rounds`, `--frames`, `--attempts`, `--dry-run`, `--fake-from DIR` (see `--help`).
+A verdict is: routine, input (`$0089` or `A`/`X`/`Y`), the values the game can have there, the reason from the code, and
+`"reviewed": true`. Example: `sub_C821`, `$0089`, `0-3`, "`$C6F2` sets `$0089` to 0 when the cartoon starts and `$C848` adds 1
+per eaten ghost; the cartoon has four ghosts". Reviewed verdicts narrow the value ranges of the test generator
+(`config.py` merges them into `LOCAL_DOMAIN` and `REG_DOMAIN`).
 
-## 3. The LLM step
+**Acceptance rule of `lift`:** every routine has no real failure, and every failing generated call is `impossible`. "Kept after
+3 rounds without explanation" is not accepted. When the rule is not met, `lift` stops with `triage.md`; the person repairs the
+real failures or reviews the proposals, then runs `tests` and `lift` again (routines that pass are kept, so this is cheap).
 
-- **Program:** GitHub Copilot CLI in non-interactive mode (`copilot -p PROMPT --no-ask-user ...`). Defaults in `config.py`:
-  model `gemini-4-hydrogen`, reasoning effort `medium`, `--context long_context` (1M window); override with `--model`, `--effort`,
-  `--context`.
-- **Permissions:** `--allow-tool=write,shell(gcc:*),...` and `--deny-tool=shell(rm),shell(git),shell(curl),shell(ssh),...`;
-  built-in MCP servers off; the agent works in a private folder and can read only what the orchestrator copied there.
+## 3. Stages: modules, inputs and outputs
+
+| Stage | Steps and modules in `nesrecomp/` | Reads | Writes | Needs |
+|---|---|---|---|---|
+| `prepare` | copy the disassembly; `prepare/build_rom.py`; copy the movie and `prepare/make_input.py`; self-test: tools, inputs, `check/nestest.py` with `machine/cpu6502.py` | `<NESRECOMP_DISASSEMBLY>/<game>/` (default `../NES-Games-Disassembly`) and the collection's `README.md` (expected ROM hashes), `tests/data/nestest/` | `<OUT>/source/disassembly/` (byte for byte), `source/rom/` (`game.nes` SHA-1 checked, `game.dbg`, `game.map`, `rom_info.json`, `build.log`), `source/replay/` (`.fm2`, 3,000-frame `.in`) | `ca65`, `ld65`, Python 3 |
+| `tests` | `vectors/record.py` (plays the whole movie unless `--frames N`) (with `machine/nes_lite.py`, `cpu6502.py`, `asm_model.py`); `vectors/fuzz.py`; `lift/units.py`; `lift/facts.py` (after `fuzz`, so the sheets list the coverage) | ROM, movie, `bank_FF.asm`, `bank_ram.inc`, profile (`LABELS`, `DOMAIN`, `LOCAL_DOMAIN`), reviewed verdicts, `pacman_ram.h`, `<OUT>/docs/disassembly_guide.md` | `<WORK>/vectors/vectors.bin`, `vectors.json`, `vectors_all.bin`, `coverage.json`; `<WORK>/include_gen/pacman_units.h`, `<WORK>/registry.h`, `<WORK>/facts/<label>.md` | Python |
+| `lift` | `lift/lift.py` (main cycle; `lift/prompts/`, `lift/STYLE.md`, `harness/harness.c`, `vectors/explain.py`); `check/verify.py`; `check/triage.py`; repair passes (`lift.py --repair-from`) | fact sheets, headers, `bank_FF.asm`, the guide, notes of lifted callees; `vectors_all.bin` for the harness and the triage; `games/<game>/verdicts.json` | `<OUT>/lifted_c/src/<label>.c/.h`, `lifted_c/notes/<label>.notes.md`; `<WORK>/lift/report.md`; `<WORK>/results/final_verification.json`, `.md`, `triage.json`, `.md`, `verdicts_proposed.json` | the LLM agent (Gemini or Copilot CLI), a C compiler, a host that may run built programs |
+| `check` | `check/verify.py`; `vectors/trace.py`, `lift/trampoline.py`, `harness/trace_test.c`; with `--mutate` `check/mutate.py` | `lifted_c/src/`, `vectors_all.bin`, ROM, movie | `<WORK>/results/final_verification.json`, `.md`, `<WORK>/trace.bin`, `<WORK>/build/trace/pacman_main.c`, PASS/FAIL | same |
+| `package` | `package.py`; with `--frontend` `frontend/generate.py`, `frontend/SPEC.md`, `frontend/prompts/`, `frontend/check.py`, `frontend/palette.py` | `lifted_c/src/`, `<WORK>/results/`, `<WORK>/trace.bin`; for the front end the CHR data, the replays, `games/pacman/frontend_golden.json` | `<OUT>/lifted_c/include/`, `program/`, `verification/` (with the triage), `ROUTINE_MAP.md`; with `--frontend --install` also `platform/`, `web/`, `assets/`, `Makefile` | Python; for `--frontend` the LLM agent, gcc, SDL2 and Emscripten (optional) |
+
+Options: `--labels`, `--llm`, `--cli`, `--model`, `--effort`, `--context`, `--jobs`, `--rounds`, `--redo`, `--triage-rounds`, `--draft`,
+`--frames`, `--attempts`, `--borrow`, `--seed`, `--mutate`, `--rerecord`, `--frontend`, `--install`, `--dry-run`,
+`--fake-from DIR` (see `--help`). Old stage names (`record`, `fuzz`, `verify`, `trace`, `platform`, ...) are refused with the
+name of the stage they are now part of. Every step is also a module that runs alone, for example
+`python3 -m nesrecomp.vectors.fuzz` or `python3 -m nesrecomp.check.triage`; `python3 -m nesrecomp.check.tables` (every
+constant table in the lifted C is a slice of the ROM) is run by hand.
+
+## 4. Code map
+
+| Path | What it is | Used by |
+|---|---|---|
+| `nesrecomp/__main__.py` | the command line; the five stages | all |
+| `nesrecomp/config.py` | paths, defaults, environment variables; loads the game profile and the reviewed verdicts | all |
+| `nesrecomp/llm.py` | the LLM agent: Gemini CLI or Copilot CLI, with the same tool limits; the call log and its summary (`python3 -m nesrecomp.llm`) | `lift`, `package --frontend` |
+| `nesrecomp/machine/asm_model.py` | parser of the ca65 disassembly: routines, labels, jump tables, units | `tests`, `lift`, `check` |
+| `nesrecomp/machine/cpu6502.py` | 6502 core (documented opcodes), the behaviour oracle | `prepare`, `tests`, `lift` (triage), `check` |
+| `nesrecomp/machine/nes_lite.py` | minimal NES (CPU, enough PPU/APU/pads) that plays the movie | `tests`, `check` |
+| `nesrecomp/prepare/` | ROM rebuild from the disassembly, `.fm2` to input file | `prepare` |
+| `nesrecomp/vectors/` | `record.py` real calls, `fuzz.py` generated calls, `trace.py` whole-program trace, `explain.py` the original's trace of one call | `tests`, `lift`, `check` |
+| `nesrecomp/lift/` | `units.py` unit list and header, `facts.py` fact sheets, `lift.py` the LLM step and repair passes, `trampoline.py` the main loop, `STYLE.md`, `prompts/` (`lift_routine.md`, `repair_routine.md`, `triage_reason.md`) | `tests`, `lift`, `check` |
+| `nesrecomp/check/` | `verify.py` (lists every failing call), `triage.py` (verdicts), `mutate.py`, `nestest.py`, `tables.py` | `prepare`, `lift`, `check` |
+| `nesrecomp/harness/` | `harness.c` (replays calls on one routine; with `NESRECOMP_LIST_BAD` one line per failing call), `trace_test.c` (replays the trace on the whole program), `main.h` | `lift`, `check` |
+| `nesrecomp/include/` | `nes_io.h`, `nes_platform.h`: the interface between lifted C and a runtime | `lift`, `check`, `package` |
+| `nesrecomp/frontend/` | front-end spec, prompts, gate, palette (to be replaced, roadmap L2) | `package --frontend` |
+| `nesrecomp/package.py` | assembles the output package | `package` |
+| `games/pacman/` | `profile.py` (routines, value ranges, labels, names), `verdicts.json` (triage verdicts), `include/pacman_ram.h` (RAM layout), `frontend_golden.json` (reference frame hashes) | all |
+| `tests/` | `test_smoke.py` (imports, command line, verdict parsing, triage rules), nestest files | `python3 -m unittest tests.test_smoke`, `prepare` |
+
+## 5. The LLM step
+
+`nesrecomp/llm.py` runs the agent; two backends, chosen with `--llm` or the environment variable `NESRECOMP_LLM`:
+
+| | Gemini CLI (default) | GitHub Copilot CLI |
+|---|---|---|
+| Install | `npm install -g @google/gemini-cli` (Node.js 20 or later; tested with 0.74.1) | `copilot` |
+| Authentication | environment variable `GEMINI_API_KEY`, or `~/.gemini/.env` (mode 600); never in the repository, a prompt or a log; delete it from a shared host afterwards | `copilot login --device-code`; on a host without a keychain set `{"storeTokenPlaintext": true}` in `~/.copilot/settings.json` first, delete `~/.copilot/config.json` and `settings.json` afterwards |
+| Command | `gemini -p PROMPT --model M --approval-mode yolo --policy FILE --skip-trust --output-format json` | `copilot -p PROMPT --no-ask-user --model M --reasoning-effort E --context C ...` |
+| Model | first attempt: `gemini-helium` (`config.GEMINI_MODEL`, env `GEMINI_MODEL`, `--model`); repair rounds and triage repairs: `gemini-4-neon` (`config.GEMINI_REPAIR_MODEL`, env `GEMINI_REPAIR_MODEL`, `--repair-model`) | `config.COPILOT_MODEL` (`gemini-4-hydrogen`) for all rounds unless `--repair-model`; `--effort`, `--context` |
+| Limits | a Policy Engine file outside the work folder: shell commands denied unless they start with an allowed program (`gcc`, `cc`, `clang`, `python3`; more for the front end); `rm`, `git`, network tools, `ssh`, `sudo`, web fetch and search, memory denied; a workspace settings file selects API-key login and switches off telemetry and checkpointing | `--allow-tool=write,shell(gcc:*),...`, `--deny-tool=shell(rm),shell(git),...`, built-in MCP servers off |
+| Repair rounds | the repair model; the session is continued (`--resume latest`) only while the model stays the same, so the first repair round (Helium -> Neon) starts a new session and round 3 continues it | the same rule (`--continue`) |
+| Token use | from the JSON output, kept in each round's transcript | the CLI's usage summary |
+
+The agent works in a private folder and can read only what the orchestrator copied there. The lift report
+(`<WORK>/lift/report.md`) lists the model of every round.
+
+**The call log, for later analysis of the agent.** Every LLM call (lift, repair, triage repair, `--draft`, front end) appends
+one JSON line to `<WORK>/llm/calls.jsonl` (environment variable `NESRECOMP_LLM_LOG` to put it elsewhere):
+
+| Field | Content |
+|---|---|
+| `kind`, `time`, `seconds`, `game` | `call`, start time (UTC), duration |
+| `purpose`, `meta` | `lift`, `repair`, `triage-repair`, `triage-draft`, `frontend`, `frontend-repair`; routine, round, callees, triage vector |
+| `backend`, `model`, `repair`, `continued_session` | which CLI and model, whether it was a repair round and continued a session |
+| `workdir`, `shell_allowed`, `command` | where it ran, which programs it could run, the command line (the prompt as `<prompt>`) |
+| `prompt` | the full prompt |
+| `exit`, `answer`, `response`, `error` | exit code, the answer as the pipeline saw it, Gemini's response text and error |
+| `stats` | Gemini's full statistics: per model requests, latency, tokens (input, cached, output, thinking, tool) |
+| `session_id`, `session_file` | the Gemini CLI session and a copy of its own transcript (every message and tool call) in `<WORK>/llm/sessions/` |
+| `stdout`, `stderr` | the raw output of the CLI |
+
+After each lift round a second line of `kind` `outcome` records what that round's C did in the checks: `pass`,
+`tests-failed`, `compile-failed` or `missing-file`, with the harness output. `python3 -m nesrecomp.llm` prints a summary
+(calls, failures, passing rounds, seconds and tokens per purpose and model). The key is never written; any text containing it
+is redacted. The log contains the game's code (prompts, answers) and stays in the work folder, out of git.
+
+**Why Helium first and Neon for repairs.** On 2026-12-26 the three hardest Pac-Man routines of the previous run
+(`sub_DA5C`, `ofs_003_CCE6_0C`, `sub_EA20`) were lifted again from scratch by three models, 3 rounds each, same inputs:
+
+| Model | Passed | Notes | Estimated cost* |
+|---|---|---|---|
+| `gemini-4-neon` | 2 of 3 (`sub_DA5C` in round 1, `ofs_003_CCE6_0C` in round 2) | slowest | about $5.15 |
+| `gemini-helium` | 1 of 3 (`sub_DA5C` in round 1) | fastest; its last `ofs_003_CCE6_0C` did not build | about $2.83 |
+| `gemini-4-hydrogen` | 0 of 3 | the same failures as in the previous run | about $4.20 |
+
+\* tokens times list prices, cached input assumed at 10%; not a bill. All three models failed the same 14 generated calls of
+`sub_EA20` (never reached in the recording), which points at the calls, not the C: a case for the triage. Three routines and
+one run per model: a direction, not a statistic. Hence: the cheap, fast model writes every routine first (most routines pass
+in round 1), the stronger model takes over when a round fails. The model change starts a new session on purpose: the
+context cache belongs to one model, so continuing Helium's session with Neon would bill the whole history of round 1
+(estimated 100,000-300,000 tokens, about $0.3-0.8 per escalated routine) without a cache hit; a new session sends only
+the repair prompt, and Neon reads the files it needs (the current C, `failure.txt`, the fact sheet).
 - **Per routine (`lift`):** `nesrecomp/lift/STYLE.md`, the fact sheet, the three headers, the original assembly, the reader's
   guide, and the headers and notes of already lifted callees. The agent does **not** get the test vectors. Prompts:
   `nesrecomp/lift/prompts/`.
-- **Front end (`platform`):** `nesrecomp/frontend/SPEC.md` (interfaces the lifted code needs, the frame loop, PPU and APU rules,
-  the frame-buffer byte contract, replay formats, command line, SDL2 and browser requirements), the headers and sources of the
-  lifted program, the CHR data and the replays. The gate report is the only feedback in repair rounds.
-- **Login on a headless host:** `copilot login --device-code`; set `{"storeTokenPlaintext": true}` in `~/.copilot/settings.json`
-  first when there is no keychain, and delete `~/.copilot/config.json` and `settings.json` afterwards.
+- **Triage reasons (`lift --draft`):** the proposals, the assembly and the guide; the agent writes a value range and a reason
+  per proposal into `proposals.json` and may never set `reviewed` (prompt `lift/prompts/triage_reason.md`).
+- **Front end (`package --frontend`, until L2):** `nesrecomp/frontend/SPEC.md`, the headers and sources of the lifted program,
+  the CHR data and the replays. The gate report is the only feedback in repair rounds.
 
-## 4. The tests
+## 6. The tests
 
 1. **Vectors (VEC2).** A record is the entry and exit RAM (2 KB each), registers and flags, the exit address (routines that jump
    away instead of returning) and the ordered list of PPU/APU/pad accesses with values (an OAM DMA page is hashed).
 2. **Oracle replay.** `vectors/fuzz.py` first replays every real vector on the Python 6502 and must reproduce it exactly. The NMI
-   is injected at the spin loops. Mutated vectors keep register and RAM values inside the value domains of the game profile
-   (`DOMAIN`, `LOCAL_DOMAIN`, jump-table sizes, sound pointers). Routines the recording never reaches (`--borrow N`) start from
-   RAM images of other real calls.
+   is injected at the spin loops. Generated vectors keep register and RAM values inside the value ranges of the game profile
+   (`DOMAIN`, `LOCAL_DOMAIN`, jump-table sizes, sound pointers) and of the reviewed verdicts. Routines the recording never
+   reaches (`--borrow N`) start from RAM images of other real calls.
 3. **C harness (`harness/harness.c`).** Runs the lifted function on every vector and compares RAM (except the stack page and
-   scratch bytes nobody reads afterwards), the outputs the caller used, every hardware access and the exit address. `verify`
-   reports `pass`, `fuzz-only` (0 mismatches on real calls) or `fail`.
-4. **Whole-program trace (`harness/trace_test.c`).** All units plus a generated main loop (`lift/trampoline.py`) run from the reset
+   scratch bytes nobody reads afterwards), the outputs the caller used, every hardware access and the exit address.
+   `check/verify.py` reports `pass`, `fuzz-only` (0 failures on real calls) or `fail`, and lists every failing call.
+4. **Triage (`check/triage.py`).** Gives every failing call a verdict (section 2); the acceptance rule of `lift`.
+5. **Whole-program trace (`harness/trace_test.c`).** All units plus a generated main loop (`lift/trampoline.py`) run from the reset
    unit. Reads return the recorded values, writes must match, RAM must hash equal at every NMI.
-5. **Mutation test, table check.** `check/mutate.py`; `check/tables.py` (every constant table in the C is a slice of the ROM).
-6. **Front end.** `frontend/check.py`: (a) headless, SDL2 and WebAssembly builds without warnings; (b) 120 frames of the
-   3,000-frame replay hashed with `hash64` must be reproduced exactly at a frame offset of 0-24 (at least 95% must match);
-   (c) sound: silent while the game is silent, enough audible seconds later, no clipping; (d) `--hash`, `--ppm`, `--wav`, `--chr` work.
+6. **Mutation test, table check.** `check --mutate` (`check/mutate.py`); `check/tables.py` (every constant table in the C is a
+   slice of the ROM).
+7. **Front end (`package --frontend`).** `frontend/check.py`: (a) headless, SDL2 and WebAssembly builds without warnings; (b) 120
+   frames of the 3,000-frame replay hashed with `hash64` must be reproduced exactly at a frame offset of 0-24 (at least 95% must
+   match); (c) sound: silent while the game is silent, enough audible seconds later, no clipping; (d) `--hash`, `--ppm`,
+   `--wav`, `--chr` work.
 
-## 5. Where things go
+## 7. Where things go
 
-Everything derived from a game stays out of this repository. `NESRECOMP_OUT` (default `../pacman_review`) is the output folder:
+Everything derived from a game stays out of this repository. `NESRECOMP_OUT` (default `../pacman_review`) is the output folder.
+Everything in it except `docs/` is written by this repository's tools; `docs/` (the guides, the README, the provenance) is
+written afterwards, when the folder is complete, by the AI agent outside the workspace ([roadmap.md](roadmap.md), section 2a):
 
 ```
-docs/               reader's guide to the disassembly (en, zh) and this process description
-source/disassembly/ the game's disassembly, byte for byte
-source/rom/         game.nes (rebuilt, SHA-1 checked), game.dbg, game.map, rom_info.json, build.log
-source/replay/      the movie and its converted input file
-lifted_c/           src/ notes/ include/ program/ platform/ web/ assets/ Makefile ROUTINE_MAP.md verification/
+docs/               written afterwards: README, provenance, reader's guide to the disassembly (en, zh), notes on the result
+source/disassembly/ prepare: the game's disassembly, byte for byte
+source/rom/         prepare: game.nes (rebuilt, SHA-1 checked), game.dbg, game.map, rom_info.json, build.log
+source/replay/      prepare: the movie and its converted input file
+lifted_c/src, notes lift: the readable C and the agents' notes
+lifted_c/include, program, ROUTINE_MAP.md, verification/
+                    package: headers, the generated main loop and trace test, the routine map, the verification and the
+                    triage, verification/reports/ (stage logs, lift report, coverage, LLM usage)
+lifted_c/platform, web, assets, Makefile, verification/frontend_*
+                    package --frontend --install (until the shared runtime of L2)
 ```
 
-`NESRECOMP_WORK` (default `out/pacman` in the repository, ignored by git) holds vectors, fact sheets, harness builds, traces.
-`NESRECOMP_GAME` selects the profile in `games/<game>/profile.py`.
+`NESRECOMP_WORK` (default `out/pacman` in the repository, ignored by git) holds vectors, fact sheets, harness builds, traces,
+`results/` (verification, triage, verdict proposals), `logs/` (one log per stage: everything the stage and the programs it ran
+printed) and `llm/` (the call log `calls.jsonl` and the Gemini session transcripts). `NESRECOMP_GAME` selects the profile in `games/<game>/profile.py`; the
+game's reviewed verdicts are in `games/<game>/verdicts.json` (committed: they contain no game data, only ranges and reasons).
 
-## 6. Limits and what is still Pac-Man specific
+## 8. Limits and what is still Pac-Man specific
 
-- The evidence is one 36,000-frame walkthrough plus fuzzing; routines the recording never reaches (stage clear,
-  intermissions) are tested on borrowed states only.
+- The evidence is one walkthrough movie plus generated calls. `tests` and `check` now play the whole movie (Pac-Man:
+  113,002 frames, 31 minutes; the run of 2026-12-26 used only the first 36,000). Routines the recording never reaches (stage clear,
+  intermissions) are tested on borrowed states only. The triage can show that a failing input never occurred in the
+  recording, not that it can never occur; that needs the written reason of a reviewed verdict.
 - Frame timing is not cycle exact. The front end's frame count runs ahead of the reference by a few frames early and about 20 later
   in the stage (the count of `$2002` polls differs); pictures are identical at those offsets.
 - Sound is checked for presence and pitch only. Names in the C are the agents' choices; nobody has reviewed them.
@@ -102,5 +288,6 @@ lifted_c/           src/ notes/ include/ program/ platform/ web/ assets/ Makefil
   - generated names (`pacman_units.h`, `pacman_run`, `pacman_main.c`, `pacman_ram.h`) in `lift/`, `harness/`, `package.py`,
     the prompts and `SPEC.md`; the front-end gate's thresholds (silent frames, attract frames) and file names;
   - `prepare/build_rom.py` knows the layout of every game of the disassembly collection; the rest of the chain has only run for Pac-Man.
-- A second game needs: a profile (`games/<game>/profile.py`: routine list, value domains, RAM layout header), a mapper-aware NES
+- The goals of the original plan, what is missing and the order of work: [roadmap.md](roadmap.md).
+- A second game needs: a profile (`games/<game>/profile.py`: routine list, value ranges, RAM layout header), a mapper-aware NES
   model for the recorder, and generalising the items above.
