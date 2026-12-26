@@ -1,19 +1,13 @@
-# build products: never commit anything derived from the games
-generated/
+# Nothing derived from a game is ever committed: ROMs, vectors, traces, lifted C, front-end builds.
 out/
 build/
 *.nes
-!platform/web/demo/nrt_demo.nes
-*.o
-*.obj
-*.exe
-*.elf
+!tests/data/nestest/nestest.nes
 *.bin
 *.wasm
+*.o
+*.exe
 __pycache__/
 *.pyc
 .vscode/
-# test products
-tests/work/
-node_modules/
-package-lock.json
+.DS_Store
