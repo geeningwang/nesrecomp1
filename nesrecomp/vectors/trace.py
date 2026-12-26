@@ -24,11 +24,24 @@ def ram_hash(ram):
     return h
 
 
+def trace_nes1(args):
+    """The same trace made by nes1's full machine (`nes1-run trace`, L3a)."""
+    import subprocess
+    from nesrecomp.prepare.make_input import convert
+    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    movie_in = args.out + ".in"
+    frames = convert(config.MOVIE, config.ROM, movie_in, args.frames or None)
+    subprocess.run([config.NES1_RUN, "trace", config.ROM, "--input", movie_in, "--frames", str(frames),
+                    "--out", args.out, "--scratch-top", str(config.SCRATCH_TOP)], check=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--frames", type=int, default=config.RECORD_FRAMES)
     ap.add_argument("--out", default=config.TRACE)
     args = ap.parse_args()
+    if config.NES1_RUN:
+        return trace_nes1(args)
     pads = load_fm2(config.MOVIE)
     args.frames = args.frames or len(pads)          # 0: the whole movie
     m = Machine(config.ROM, pads)

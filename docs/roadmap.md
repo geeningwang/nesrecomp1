@@ -220,7 +220,8 @@ corrected when they are rewritten.
   replay and compare the shared runtime's frame and scanline digests with `compare_dumps.py`; drill down with
   `find_divergence.py`.
 - Fix the frame-count drift (frames must line up for frame-level identity).
-- **One 6502 emulator: `nes1` (D8)** (design, D9 = B: [l3a_nes1_emulator.md](l3a_nes1_emulator.md)). Everything the Python machine does today moves into `nes1` (changes made in the `nes1`
+- **One 6502 emulator: `nes1` (D8)** (design, D9 = B: [l3a_nes1_emulator.md](l3a_nes1_emulator.md); status: `call`, `record`
+  and `trace` modes done and checked, the switch-over and deletion of the Python machine next). Everything the Python machine does today moves into `nes1` (changes made in the `nes1`
   repository, behind a command-line or batch interface the Python orchestration calls):
 
   | Function today (Python) | Module now | In `nes1` |

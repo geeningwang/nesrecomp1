@@ -1,6 +1,6 @@
 # L3a design (draft for review): `nes1` as the only 6502 emulator
 
-Status: **design accepted 2026-12-26 (D9 = B); nothing implemented yet.** Decision D8 of [roadmap.md](roadmap.md): one 6502 emulator, `nes1`;
+Status: **steps 1-4 done (2026-12-27), step 5 (switch over, delete the Python machine) next.** Results: section 6. Decision D8 of [roadmap.md](roadmap.md): one 6502 emulator, `nes1`;
 every function of the Python machine moves into it; Python keeps only the orchestration. This note says how; D9 is decided: **B**, the portable core
 moves into the `nes1` repository.
 
@@ -65,3 +65,17 @@ code in `vectors/record.py` and `vectors/trace.py`, and the Python replay are de
 
 Consequence for hosts: every stage that emulates the 6502 (`tests`, `lift`'s triage, `check`) then needs a host that may
 run built programs; this Mac only orchestrates.
+
+## 6. Results (VM, Pac-Man)
+
+| Step | Result |
+|---|---|
+| 1 core moved (`nes1` `a708b8c`, `5e86c3a`) | nestest 8,991/8,991; Pac-Man frame buffers 120/120 equal to `games/pacman/frontend_golden.json`; isolation test ok |
+| 2 `call` mode (`nes1` `cb65a51`) | all 1,316 real + 11,642 generated vectors of the 36,000-frame set reproduced exactly (6.8 s) |
+| 3 `record` mode | bus watch in the core (`nrt_set_bus_watch`: architectural accesses only, no dummy reads, no OAM DMA reads) and `nes1-run record`; nesrecomp1 `vectors/record.py` uses it when `NESRECOMP_NES1_RUN` is set. Whole movie: 5 min 45 s (Python with PyPy: 25 min), 1,800 vectors; **all 77 routines observed** (Python: 71), uncovered instructions 267 (Python: 1,027); liveness the same as Python's for 76 routines (`sub_D1EB` gains output A). **No call is interrupted by an NMI** outside a wait loop (0 of 4.7 million), so section 4.1 needs no further model. Read values are now the real ones ($2002 status bits, open-bus bits 6-7 on $4016/$4017). |
+| 4 `trace` mode | `nes1-run trace`; `vectors/trace.py` uses it. Whole movie 1 min 49 s: 15,028,529 events, 112,957 NMIs; **the lifted program of the whole-movie run reproduces it: PASS** (also the 36,000-frame trace). |
+
+Found on the way: the core read the zero-page byte before a zero-page store (no effect on the machine, but the watch saw a read
+and called the byte an input); fixed in the core (a store reads nothing). Call counts and coverage differ from the Python
+recording because the Python model left the movie at frame 11,059 (see the L1 finding in [roadmap.md](roadmap.md)); in `nes1`
+the movie plays stages 0-22 with stage clears and intermissions.

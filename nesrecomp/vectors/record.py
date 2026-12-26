@@ -124,6 +124,58 @@ def pack_events(events, exit_pc=0):
     return b"".join(out)
 
 
+def record_nes1(args, asm):
+    """The same recording made by nes1's full machine (`nes1-run record`, L3a): the movie plays in the FCEUX-identical
+    core instead of the Python model. Writes the same vectors.bin and vectors.json."""
+    import subprocess
+    from nesrecomp.prepare.make_input import convert
+    os.makedirs(args.out, exist_ok=True)
+    movie_in = os.path.join(args.out, "movie.in")
+    frames = convert(config.MOVIE, config.ROM, movie_in, args.frames or None)
+    print("movie %s: playing %d frames in nes1" % (os.path.basename(config.MOVIE), frames), flush=True)
+    fids = {asm.addr(f): i for i, f in enumerate(args.funcs)}
+    bit = {r: 1 << j for j, r in enumerate(REGS)}
+    lines = ["REC1", "max_events %d" % args.max_events, "allow_nmi %d" % (1 if args.allow_nmi else 0),
+             "scratch_top %d" % SCRATCH_TOP, "nmi_entry %X" % asm.nmi_entry, "eff"]
+    for op in range(256):
+        use, df = EFF.get(op, (set(), set()))
+        lines.append("%X %X" % (sum(bit[r] for r in use), sum(bit[r] for r in df)))
+    # an NMI that arrives while a routine waits in its spin loop lands on the LDA or on the BNE after it
+    spins = set(asm.spins) | {a + asm.ins[a]["size"] for a in asm.spins}
+    for name, addrs in (("entries", asm.all_entries), ("tails", asm.tail_units), ("spins", spins)):
+        lines.append("%s %d %s" % (name, len(addrs), " ".join("%X" % a for a in sorted(addrs))))
+    lines.append("units %d" % len(args.funcs))
+    for i, f in enumerate(args.funcs):
+        body = sorted(asm.closure(asm.addr(f))[0])
+        lines.append("%d %X %d %s" % (i, asm.addr(f), len(body), " ".join("%X" % a for a in body)))
+    units = os.path.join(args.out, "units.txt")
+    with open(units, "w") as fh:
+        fh.write("\n".join(lines) + "\n")
+    t0 = time.time()
+    subprocess.run([config.NES1_RUN, "record", config.ROM, "--input", movie_in, "--frames", str(frames),
+                    "--units", units, "--out", args.out], check=True)
+    rec = json.load(open(os.path.join(args.out, "record.json")))
+    summary = {}
+    for i, f in enumerate(args.funcs):
+        u = rec["units"][i]
+        body = asm.closure(asm.addr(f))[0]
+        covered = set(u["covered"])
+        summary[f] = dict(addr="%04X" % asm.addr(f), observed_calls=u["observed_calls"], total_calls=u["total_calls"],
+                          distinct_paths=u["distinct_paths"], vectors=u["vectors"],
+                          body_instructions=len(body), covered_instructions=len(covered & body),
+                          uncovered=sorted("%04X" % a for a in body - covered),
+                          calls_with_io=u["calls_with_io"],
+                          input_regs=[r for j, r in enumerate(REGS) if u["in_mask"] >> j & 1],
+                          output_regs=[r for j, r in enumerate(REGS) if u["out_mask"] >> j & 1],
+                          scratch_inputs=["$%02X" % a for a in range(SCRATCH_TOP) if u["scratch_in"] >> a & 1],
+                          scratch_outputs=["$%02X" % a for a in range(SCRATCH_TOP) if u["scratch_out"] >> a & 1])
+    json.dump(dict(functions=[dict(id=i, label=f, addr="%04X" % asm.addr(f)) for i, f in enumerate(args.funcs)],
+                   regs=list(REGS), scratch_top=SCRATCH_TOP, summary=summary, frames=frames, machine="nes1"),
+              open(os.path.join(args.out, "vectors.json"), "w"), indent=1)
+    print("ran %d frames in nes1 in %.0fs; %d vectors" % (frames, time.time() - t0, sum(s["vectors"] for s in summary.values())))
+    return summary
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--frames", type=int, default=config.RECORD_FRAMES)
@@ -135,6 +187,9 @@ def main():
     args.funcs = args.funcs or list(config.LABELS)
 
     asm = Asm()
+    if config.NES1_RUN:
+        print_summary(record_nes1(args, asm))
+        return
     fids = {asm.addr(f): i for i, f in enumerate(args.funcs)}
     pads = load_fm2(config.MOVIE)
     args.frames = args.frames or len(pads)          # 0: the whole movie
@@ -320,6 +375,10 @@ def main():
                    frames=args.frames),
               open(os.path.join(args.out, "vectors.json"), "w"), indent=1)
     print("ran %d frames in %.0fs; %d vectors -> %s" % (m.frame, time.time() - t0, len(records), path))
+    print_summary(summary)
+
+
+def print_summary(summary):
     for f, s in summary.items():
         print("%-45s calls=%-6d paths=%-3d vec=%-3d cover=%d/%d in=%s out=%s scratch_out=%s io_calls=%d" % (
             f, s["observed_calls"], s["distinct_paths"], s["vectors"], s["covered_instructions"],
