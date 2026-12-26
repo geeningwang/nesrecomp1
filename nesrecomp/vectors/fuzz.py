@@ -75,6 +75,10 @@ class IoModel:
         aux = page_hash(ram, v) if a == 0x4014 else 0
         self.events.append(("w", a, v, aux))
 
+    def write_aux(self, a, v, aux):
+        """A write reported by nes1's call mode, which computed the OAM DMA page hash itself."""
+        self.events.append(("w", norm_addr(a), v, aux))
+
 
 class Bus:
     def __init__(self, prg, ram, io):
@@ -151,6 +155,10 @@ def dispatch_domains(asm, body):
 
 
 def replay(prg, entry, ram, regs4, io, unit=None, trace=None):
+    from nesrecomp.machine import nes1
+    cl = nes1.client()
+    if cl is not None:          # nes1's CPU (config.NES1_RUN); the Python CPU below otherwise
+        return cl.replay(entry, ram, regs4, io, unit, trace)
     bus = Bus(prg, ram, io)
     bus.exit_pc = 0
     c = CPU(bus)

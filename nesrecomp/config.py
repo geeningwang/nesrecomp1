@@ -183,6 +183,9 @@ COPILOT_EFFORT = "medium"
 COPILOT_CONTEXT = "long_context"      # the 1M window
 COPILOT_ALLOW = "write,shell(gcc:*),shell(cc:*),shell(clang:*),shell(python3:*)"
 COPILOT_DENY = "shell(rm),shell(git),shell(gcloud),shell(ssh),shell(scp),shell(curl),shell(wget),shell(sudo)"
+# --- nes1 (decision D8: the only 6502 emulator) ------------------------------------------------------------------------
+NES1_RUN = os.environ.get("NESRECOMP_NES1_RUN") or None   # path of nes1-run; set: single calls run on nes1 (call mode)
+
 LIFT_ROUNDS = 3
 LIFT_JOBS = 3
 TRIAGE_ROUNDS = 1        # automatic repair passes of the lift stage for calls the triage finds probably real
