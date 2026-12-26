@@ -20,6 +20,7 @@ reproduce FCEUX's frames exactly. See [doc/plan.md](doc/plan.md).
 deps/disassembly   the 26 game disassemblies (git submodule)
 deps/nes1          emulator + FCEUX oracle + comparison tools (git submodule)
 tools/             Python tools: ROM rebuild, CDL/dbg readers, analysis, code generator
+tools/tier2/       readable function-level C written by an LLM (Copilot CLI) and checked by tests: doc/tier2.md
 runtime/           C++17 core with C ABI (nrt.h); generated game code remains C
 platform/          platform layers: hal/, desktop/ (SDL2), web/, stm32/
 games/<game>/      per-game annotations (game.toml)
