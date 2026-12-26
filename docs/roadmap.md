@@ -33,6 +33,7 @@ The old code stays in the repository's history under that tag (D7): the runtime 
 | D6 | STM32 | **Not now.** The specification of the STM32 system will be given later. |
 | D7 | Old instruction-level recompiler | **Git history only** (tag `pre-restructure`). Parts of it may be read or reused as reference (for example the old runtime for D2), but it is not restored as an output. |
 | D8 | 6502 emulation | **One emulator only: `nes1`** (C++, FCEUX-identical, in the workspace). Every function of the Python machine moves into `nes1`; the Python 6502 core and NES model are removed. Python keeps only the orchestration (decided 2026-12-26). |
+| D9 | Which code becomes `nes1` | **B**: the portable core (`runtime/` of `nesrecomp1`, tag `pre-restructure`: C API, all mappers of the collection, FCEUX-identical) moves into the `nes1` repository as its core library, with a portable headless tool (`record`, `trace`, `call`, `nestest` modes); `nes1`'s Win32 program can switch to it later. Design: [l3a_nes1_emulator.md](l3a_nes1_emulator.md) (decided 2026-12-26). |
 
 ## 2a. Principles (2026-12-26)
 
@@ -86,7 +87,7 @@ changes. **Battery save (`$6000-$7FFF`)** stays a goal for the games that have i
 | G4 runtime | one verified runtime shared by all games and platforms | one LLM-written front end per game | the shared runtime (L2) |
 | G5 coverage | 99.9997-100% generated execution; dispatcher misses reported | all 77 Pac-Man routines lifted; 6 never reached by the recording; 161 failing generated vectors (15 routines) | a per-game coverage report in a fixed format |
 | G7 evidence | manifests per milestone | `PROVENANCE.md`, stage logs in `lifted_c/verification/reports/` | a machine-readable run manifest (commits, ROM SHA-1, model, counts) |
-| G8 movies | 3000-frame smoke segment per movie; full-length movies not run | the walkthrough movie: 113,002 frames (31 minutes); the 2026-12-26 run used only the first 36,000; the whole movie is now the default | more movies per game |
+| G8 movies | 3000-frame smoke segment per movie; full-length movies not run | the walkthrough movie: 113,002 frames (31 minutes), played whole by default; **but the Python model goes out of step with it** (game over on stage 0 at frame 11,059, then 22 minutes of attract mode; see L1) | an FCEUX-identical recording (`nes1`, L3a); more movies per game |
 | oracle | `nes1` submodule | none in the chain; reference hashes committed | connect `../nes1` (L3) |
 
 ## 5. The open technical question: timing within a frame
@@ -187,6 +188,20 @@ triage is the cheap step before that.
 - First triage run on Pac-Man's 161 failing generated calls (15 routines, 16 of them out-of-bounds reads): every call has a
   verdict in `triage.md`; the impossible ones are in the profile; the real differences are repaired; `check` passes.
 
+#### Finding of 2026-12-26: the Python model goes out of step with the movie
+
+The whole-movie run (113,002 frames, PyPy; test calls byte-identical between PyPy and CPython; 0 failures on real calls;
+trace PASS with 14,699,067 events) showed that the same 6 routines are never reached (stage clear `ofs_003_CCE6_0C`, the
+intermissions `ofs_003_E655_0E` and `ofs_003_E74B_10`, `sub_E6C4`, `sub_E75A`, `sub_EA20`), although FCEUX's CDL file of the
+game marks all 6 as executed. Following the game's RAM in the Python model through the movie: the real game starts at frame
+4,277, Pac-Man dies at frames 7,853 and 9,751 and the game is over at frame 11,059 on stage 0 (21 pellets left); from frame
+11,317 to 89,298 (about 22 minutes) the model is back in the attract mode; at frame 89,300 a new game starts. A walkthrough
+plays continuously and clears stages, so the movie's inputs land at the wrong moments in the model (it has no exact timing).
+Consequences: the real calls come from the attract mode and about two minutes of stage 0; "0 failures on real calls" and the
+trace PASS are true but cover only that, and compare the C with the model, not with FCEUX. Recording with `nes1` (L3a, which
+is FCEUX-identical) is the fix; the claim "a 36,000-frame walkthrough of the first stage" in the output folder's docs is
+corrected when they are rewritten.
+
 ### L2 The shared runtime (D2)
 
 - A hand-written runtime that the lifted C links against through the existing interface (`GameState g`, `nes_io_read`,
@@ -205,7 +220,7 @@ triage is the cheap step before that.
   replay and compare the shared runtime's frame and scanline digests with `compare_dumps.py`; drill down with
   `find_divergence.py`.
 - Fix the frame-count drift (frames must line up for frame-level identity).
-- **One 6502 emulator: `nes1` (D8).** Everything the Python machine does today moves into `nes1` (changes made in the `nes1`
+- **One 6502 emulator: `nes1` (D8)** (design, D9 = B: [l3a_nes1_emulator.md](l3a_nes1_emulator.md)). Everything the Python machine does today moves into `nes1` (changes made in the `nes1`
   repository, behind a command-line or batch interface the Python orchestration calls):
 
   | Function today (Python) | Module now | In `nes1` |

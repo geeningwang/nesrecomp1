@@ -145,8 +145,30 @@ def main():
 
     active = []      # calls inside the routine
     post = []        # calls that returned and are still being watched
-    finished = [[] for _ in args.funcs]
     total_calls = [0] * len(args.funcs)
+    # Finished calls are reduced as they finish, so memory does not grow with the length of the movie: per routine and
+    # path signature (the set of instructions visited) the first 3 calls and the count; per routine the totals of the
+    # summary. The selection below is the same as choosing from all calls (it only ever uses the first 3 of a path,
+    # the path counts and the totals), so the output is unchanged.
+    stats = [dict(n=0, sig={}, io_calls=0, in_mask=0, out_mask=0, scratch=0, scratch_in=set()) for _ in args.funcs]
+
+    def finish(c):
+        if len(c.io) > args.max_events:
+            return
+        st = stats[c.fid]
+        st["n"] += 1
+        st["io_calls"] += 1 if c.io else 0
+        st["scratch_in"] |= c.scratch_in
+        for j, r in enumerate(REGS):
+            if r in c.use_first:
+                st["in_mask"] |= 1 << j
+            if r in c.post_use and r in c.def_seen:
+                st["out_mask"] |= 1 << j
+        st["scratch"] |= c.scratch_live & sum(1 << a for a in c.written)
+        g = st["sig"].setdefault(hashlib.md5(repr(sorted(c.visited)).encode()).hexdigest(), [0, []])
+        g[0] += 1
+        if len(g[1]) < 3:
+            g[1].append(c)
     last_op = None
 
     def watch(kind, addr):
@@ -240,46 +262,35 @@ def main():
             if (c.post_left <= 0 or m.in_nmi < c.in_nmi
                     or (len(c.post_def) == len(REGS) and c.scratch_seen == (1 << SCRATCH_TOP) - 1)):
                 post.remove(c)
-                finished[c.fid].append(c)
+                finish(c)
         if len(m.io_log) > 100000:
             m.io_log.clear()
             for c in active:
                 c.io0 = 0
     for c in post:
-        finished[c.fid].append(c)
+        finish(c)
 
     # select vectors ---------------------------------------------------
     os.makedirs(args.out, exist_ok=True)
     records = []
     summary = {}
     for i, f in enumerate(args.funcs):
-        calls = [c for c in finished[i] if len(c.io) <= args.max_events]
-        sig = {}
-        for c in calls:
-            sig.setdefault(hashlib.md5(repr(sorted(c.visited)).encode()).hexdigest(), []).append(c)
+        st = stats[i]
+        sig = st["sig"]                    # signature -> [number of calls, first 3 calls]
         chosen, covered = [], set()
         # one per path signature first (rarest paths first), then up to 3 per signature, then fill
-        for s, cs in sorted(sig.items(), key=lambda kv: len(kv[1])):
+        for s, (n, cs) in sorted(sig.items(), key=lambda kv: kv[1][0]):
             chosen.append(cs[0])
             covered |= cs[0].visited
         extra = []
-        for s, cs in sig.items():
+        for s, (n, cs) in sig.items():
             extra += cs[1:3]
         chosen += extra[:max(0, MAX_PER_FUNC - len(chosen))]
         chosen = chosen[:MAX_PER_FUNC]
         body = asm.closure(asm.addr(f))[0]
-        io_calls = sum(1 for c in calls if c.io)
-        in_mask = 0
-        out_mask = 0
-        scratch = 0
-        scratch_in = set()
-        for c in calls:
-            scratch_in |= c.scratch_in
-            for j, r in enumerate(REGS):
-                if r in c.use_first: in_mask |= 1 << j
-                if r in c.post_use and r in c.def_seen: out_mask |= 1 << j
-            scratch |= c.scratch_live & sum(1 << a for a in c.written)
-        summary[f] = dict(addr="%04X" % asm.addr(f), observed_calls=len(calls), total_calls=total_calls[i],
+        io_calls, in_mask, out_mask = st["io_calls"], st["in_mask"], st["out_mask"]
+        scratch, scratch_in = st["scratch"], st["scratch_in"]
+        summary[f] = dict(addr="%04X" % asm.addr(f), observed_calls=st["n"], total_calls=total_calls[i],
                           distinct_paths=len(sig), vectors=len(chosen),
                           body_instructions=len(body), covered_instructions=len(covered & body),
                           uncovered=sorted("%04X" % a for a in body - covered),

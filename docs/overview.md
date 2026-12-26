@@ -274,6 +274,9 @@ game's reviewed verdicts are in `games/<game>/verdicts.json` (committed: they co
 
 ## 8. Limits and what is still Pac-Man specific
 
+- **The Python model goes out of step with the movie** (no exact timing): in it the game is over on stage 0 after about two
+  minutes and the rest is mostly attract mode, so stage clear, the intermissions and later stages get no real calls
+  ([roadmap.md](roadmap.md), finding under L1; fixed by recording with `nes1`, L3a).
 - The evidence is one walkthrough movie plus generated calls. `tests` and `check` now play the whole movie (Pac-Man:
   113,002 frames, 31 minutes; the run of 2026-12-26 used only the first 36,000). Routines the recording never reaches (stage clear,
   intermissions) are tested on borrowed states only. The triage can show that a failing input never occurred in the
