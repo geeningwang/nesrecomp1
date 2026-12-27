@@ -78,7 +78,7 @@ changes. **Battery save (`$6000-$7FFF`)** stays a goal for the games that have i
 | Goal | Old project reached | Current project today | Gap |
 |---|---|---|---|
 | G1 games | 26 ROMs rebuilt (25 with the recorded SHA-1; Nuts & Milk a documented exception); all 26 ran natively on their movie starts (3000 frames) | Pac-Man only; `prepare/build_rom.py` still rebuilds every game | 25 games; a mapper-aware recorder; banked code in the unit model |
-| G1 mappers | 0, 1, 2, 3, 4 (MMC3 IRQ), 5 (MMC5 subset), 7, 91, with probe ROMs | mapper 0, 16 KB PRG at `$C000` built into `machine/nes_lite.py`, `vectors/`, `check/` | everything except NROM-16K |
+| G1 mappers | 0, 1, 2, 3, 4 (MMC3 IRQ), 5 (MMC5 subset), 7, 91, with probe ROMs | mapper 0, 16 KB PRG at `$C000` built into `vectors/`, `check/` (`nes1`, which now plays the movie, has all of them) | everything except NROM-16K |
 | G2 Windows | MSVC build of the runtime and players | not built | Windows build of the shared runtime and a smoke test |
 | G2 Linux | GCC builds, Xvfb smoke tests | GCC build of the LLM front end | rebuild on the shared runtime |
 | G2 SteamOS | tarball with launcher and `.desktop` (not run on a Deck) | none | packaging; a Deck test is a user task |
@@ -220,8 +220,8 @@ corrected when they are rewritten.
   replay and compare the shared runtime's frame and scanline digests with `compare_dumps.py`; drill down with
   `find_divergence.py`.
 - Fix the frame-count drift (frames must line up for frame-level identity).
-- **One 6502 emulator: `nes1` (D8)** (design, D9 = B: [l3a_nes1_emulator.md](l3a_nes1_emulator.md); status: `call`, `record`
-  and `trace` modes done and checked, the switch-over and deletion of the Python machine next). Everything the Python machine does today moves into `nes1` (changes made in the `nes1`
+- **One 6502 emulator: `nes1` (D8)** (design, D9 = B: [l3a_nes1_emulator.md](l3a_nes1_emulator.md); status: **done 2026-12-27**:
+  `call`, `record` and `trace` modes in `nes1-run`, the Python machine deleted; the table below is what moved). Everything the Python machine does today moves into `nes1` (changes made in the `nes1`
   repository, behind a command-line or batch interface the Python orchestration calls):
 
   | Function today (Python) | Module now | In `nes1` |

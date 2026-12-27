@@ -1,6 +1,6 @@
 # L3a design (draft for review): `nes1` as the only 6502 emulator
 
-Status: **steps 1-4 done (2026-12-27), step 5 (switch over, delete the Python machine) next.** Results: section 6. Decision D8 of [roadmap.md](roadmap.md): one 6502 emulator, `nes1`;
+Status: **done (2026-12-27)**: steps 1-5; results in section 6. Sections 1-5 are the design as accepted. Decision D8 of [roadmap.md](roadmap.md): one 6502 emulator, `nes1`;
 every function of the Python machine moves into it; Python keeps only the orchestration. This note says how; D9 is decided: **B**, the portable core
 moves into the `nes1` repository.
 
@@ -74,6 +74,7 @@ run built programs; this Mac only orchestrates.
 | 2 `call` mode (`nes1` `cb65a51`) | all 1,316 real + 11,642 generated vectors of the 36,000-frame set reproduced exactly (6.8 s) |
 | 3 `record` mode | bus watch in the core (`nrt_set_bus_watch`: architectural accesses only, no dummy reads, no OAM DMA reads) and `nes1-run record`; nesrecomp1 `vectors/record.py` uses it when `NESRECOMP_NES1_RUN` is set. Whole movie: 5 min 45 s (Python with PyPy: 25 min), 1,800 vectors; **all 77 routines observed** (Python: 71), uncovered instructions 267 (Python: 1,027); liveness the same as Python's for 76 routines (`sub_D1EB` gains output A). **No call is interrupted by an NMI** outside a wait loop (0 of 4.7 million), so section 4.1 needs no further model. Read values are now the real ones ($2002 status bits, open-bus bits 6-7 on $4016/$4017). |
 | 4 `trace` mode | `nes1-run trace`; `vectors/trace.py` uses it. Whole movie 1 min 49 s: 15,028,529 events, 112,957 NMIs; **the lifted program of the whole-movie run reproduces it: PASS** (also the 36,000-frame trace). |
+| 5 switch over | `config.NES1` (`NESRECOMP_NES1`, default `../nes1`), `NES1_RUN` (default `<NES1>/build/core/nes1-run`, built by `prepare` with CMake); nestest by `nes1-run` and `nes1/tool/check_nestest.py`; deleted: `machine/cpu6502.py`, `machine/nes_lite.py`, the Python replay in `vectors/fuzz.py`, the movie code of `vectors/record.py` and `vectors/trace.py`, `check/nestest.py`, `check/nes1_parity.py` (the one-time step 2 gate), `tests/data/nestest/`; kept in Python: the opcode table (`machine/opcodes.py`).. Pipeline on the VM with the Python machine gone: `prepare` builds `nes1-run`, nestest 8,991/8,991; `tests` records the whole movie in 341 s, replays 1,800/1,800 real vectors exactly, generates 12,215; `check` with the lifted C of 2026-12-26: 59 routines pass every vector, 15 have generated-only mismatches, **`sub_D1EB` fails real calls** (98/129 pass): `nes1` shows that its caller reads A afterwards (the Python recording never saw that), the C of 2026-12-26 does not return it, a real finding for the lift. 39 real entry states fall outside the profile's value ranges (`DOMAIN`), which were drawn from the Python recording. |
 
 Found on the way: the core read the zero-page byte before a zero-page store (no effect on the machine, but the watch saw a read
 and called the byte an input); fixed in the core (a store reads nothing). Call counts and coverage differ from the Python

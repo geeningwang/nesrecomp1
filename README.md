@@ -13,21 +13,25 @@ later), on one shared runtime, identical to FCEUX at frame and scanline level. T
 
 ```
 nesrecomp/          the toolchain (python package, stdlib only, plus C test harness)
-  machine/            6502 CPU, a minimal NES model, the assembly parser
+  machine/            the assembly parser, the opcode table, the client of nes1's call mode
   prepare/            copy the disassembly, rebuild the ROM with ca65/ld65, convert the movie
   vectors/            record real calls, fuzz them, record the whole-program trace
   lift/               fact sheets, unit list, main-loop generator, the LLM step, prompts, style rules
   llm.py              the LLM agent: Gemini CLI (default) or GitHub Copilot CLI
-  check/              verification against the vectors, triage of failing calls, mutation test, table check, nestest
+  check/              verification against the vectors, triage of failing calls, mutation test, table check
   frontend/           specification and gate for the generated front end, prompts
   harness/            C test harness and trace test
   include/            headers shared by the lifted C and the front end
   package.py          assemble the output folder
 games/pacman/       game profile: routine list, value ranges, triage verdicts, RAM layout (pacman_ram.h), golden frame hashes
-tests/              smoke tests, nestest files
+tests/              smoke tests
 docs/overview.md    how the whole process works, how to run it, limits
 docs/roadmap.md     goals carried over from the original plan, gaps, proposed roadmap, open decisions
 ```
+
+All 6502 emulation (playing the movie, the whole-program trace, replaying single calls) is done by
+[nes1](https://github.com/geeningwang/nes1), cloned next to this repository (`NESRECOMP_NES1`): the `prepare` stage builds its
+headless tool `nes1-run` with CMake. Stages that run it need a host that may execute built programs.
 
 Output goes to a separate folder (default `../pacman_review`, set with `NESRECOMP_OUT`), never into this repository:
 nothing derived from a game is committed.

@@ -1,9 +1,8 @@
-"""Client of `nes1-run call`: single routine calls replayed on nes1's CPU (L3a, decision D8 of docs/roadmap.md).
+"""Client of `nes1-run call`: single routine calls replayed on nes1's CPU (decision D8 of docs/roadmap.md).
 
-`vectors/fuzz.py`'s replay() uses this when config.NES1_RUN (environment variable NESRECOMP_NES1_RUN) names a nes1-run
-binary; otherwise the Python CPU runs the call. The server keeps running for the whole process; every hardware read is
-answered here by the same IoModel as before (recorded values, or the read policy and its random numbers), so the results
-are the same as with the Python CPU. Protocol: see nes1 core/tools/nes1_run.cpp ("call mode").
+`vectors/fuzz.py`'s replay() runs every call here (config.NES1_RUN, built by the prepare stage). The server keeps running
+for the whole process; every hardware read is answered here by an IoModel (recorded values, or the read policy and its
+random numbers). Protocol: see nes1 core/tools/nes1_run.cpp ("call mode").
 """
 import struct
 import subprocess
@@ -12,6 +11,10 @@ import types
 from nesrecomp import config
 
 _client = None
+
+
+class Bail(Exception):
+    """A call that cannot be replayed (it left the code, read beyond the recorded events, timed out, ...)."""
 
 
 class Nes1Calls:
@@ -35,7 +38,7 @@ class Nes1Calls:
         return bytes(b)
 
     def _send_global(self, unit):
-        from nesrecomp.machine.cpu6502 import OPCODES
+        from nesrecomp.machine.opcodes import OPCODES
         from nesrecomp.vectors.fuzz import MAX_STEPS, RET_ADDR
         allowed = bytearray(32)
         for op in OPCODES:
@@ -61,7 +64,6 @@ class Nes1Calls:
 
     def replay(self, entry, ram, regs4, io, unit=None, trace=None):
         """Same contract as vectors/fuzz.py replay(): returns (bus, regs bytes, visited) or raises Bail."""
-        from nesrecomp.vectors.fuzz import Bail
         if not self.global_sent:
             self._send_global(unit)
         uid = self._unit_id(unit)
@@ -114,11 +116,20 @@ class Nes1Calls:
         self.p.wait(timeout=10)
 
 
+def require():
+    """config.NES1_RUN, or exit with what to do when it is missing."""
+    import os
+    import sys
+    if not os.path.exists(config.NES1_RUN):
+        sys.exit("error: %s not found: run the prepare stage (it builds nes1-run from %s) or set NESRECOMP_NES1_RUN"
+                 % (config.NES1_RUN, config.NES1))
+    return config.NES1_RUN
+
+
 def client():
-    """The shared server of this process, or None when config.NES1_RUN is not set."""
+    """The shared call-mode server of this process."""
     global _client
-    if not config.NES1_RUN:
-        return None
     if _client is None:
+        require()
         _client = Nes1Calls(config.NES1_RUN, config.ROM)
     return _client

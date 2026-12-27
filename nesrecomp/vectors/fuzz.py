@@ -1,6 +1,6 @@
 """Function-level replay oracle and coverage-guided mutation of recorded vectors.
 
-1. Replays every recorded call in isolation on the 6502 core and checks that it reproduces the recorded exit state
+1. Replays every recorded call in isolation on nes1's CPU (`nes1-run call`, machine/nes1.py) and checks that it reproduces the recorded exit state
    (validates that replay == the call as it happened in the running game).
 2. Mutates the inputs of recorded calls (registers the routine reads, RAM bytes it reads before writing) and keeps the
    mutants that execute instructions no real call executed. The expected result is whatever the 6502 code does.
@@ -25,8 +25,7 @@ import struct
 from nesrecomp import config
 from nesrecomp.config import DOMAIN, LOCAL_DOMAIN, REG_DOMAIN, SCRATCH_TOP
 from nesrecomp.machine.asm_model import Asm
-from nesrecomp.machine.cpu6502 import CPU
-from nesrecomp.machine.nes_lite import norm_addr, page_hash
+from nesrecomp.machine import nes1
 
 REC = struct.Struct("<BBBBI4s4s")
 REC_SIZE = REC.size + 2048 * 2
@@ -34,13 +33,17 @@ REGS = ("A", "X", "Y", "C", "Z", "N", "V")
 RET_ADDR = 0x7FFF
 MAX_STEPS = 120000
 
+def norm_addr(a):
+    """PPU registers mirror every 8 bytes up to $3FFF; the event lists use the canonical $2000-$2007."""
+    return 0x2000 | (a & 7) if 0x2000 <= a < 0x4000 else a
+
+
 def in_domain(a, v):
     d = DOMAIN.get(a)
     return d is None or v in d
 
 
-class Bail(Exception):
-    pass
+Bail = nes1.Bail   # a call that cannot be replayed (one class, also when this module runs as __main__)
 
 
 class IoModel:
@@ -70,54 +73,9 @@ class IoModel:
         self.events.append(("r", a, v, 0))
         return v
 
-    def write(self, a, v, ram):
-        a = norm_addr(a)
-        aux = page_hash(ram, v) if a == 0x4014 else 0
-        self.events.append(("w", a, v, aux))
-
     def write_aux(self, a, v, aux):
-        """A write reported by nes1's call mode, which computed the OAM DMA page hash itself."""
+        """A write reported by nes1's call mode (aux: its hash of the OAM DMA page)."""
         self.events.append(("w", norm_addr(a), v, aux))
-
-
-class Bus:
-    def __init__(self, prg, ram, io):
-        self.prg, self.ram = prg, bytearray(ram)
-        self.written, self.first_read = set(), set()
-        self.io = io
-
-    def read(self, a):
-        a &= 0xFFFF
-        if a >= 0x8000:
-            return self.prg[a & 0x3FFF]
-        if a < 0x2000:
-            i = a & 0x7FF
-            if i not in self.written and not 0x100 <= i < 0x200:
-                self.first_read.add(i)
-            return self.ram[i]
-        if a < 0x4020:
-            return self.io.read(a)
-        raise Bail("io read %04X" % a)
-
-    def write(self, a, v):
-        a &= 0xFFFF
-        if a < 0x2000:
-            i = a & 0x7FF
-            self.ram[i] = v
-            self.written.add(i)
-            return
-        if a < 0x4020:
-            self.io.write(a, v, self.ram)
-            return
-        raise Bail("io write %04X" % a)
-
-
-def unpack_p(b):
-    return dict(C=b & 1, Z=(b >> 1) & 1, V=(b >> 6) & 1, N=(b >> 7) & 1)
-
-
-def pack_p(c):
-    return c.c | c.z << 1 | c.v << 6 | c.n << 7
 
 
 class Unit:
@@ -155,67 +113,11 @@ def dispatch_domains(asm, body):
 
 
 def replay(prg, entry, ram, regs4, io, unit=None, trace=None):
-    from nesrecomp.machine import nes1
-    cl = nes1.client()
-    if cl is not None:          # nes1's CPU (config.NES1_RUN); the Python CPU below otherwise
-        return cl.replay(entry, ram, regs4, io, unit, trace)
-    bus = Bus(prg, ram, io)
-    bus.exit_pc = 0
-    c = CPU(bus)
-    c.a, c.x, c.y = regs4[0], regs4[1], regs4[2]
-    fl = unpack_p(regs4[3])
-    c.c, c.z, c.v, c.n = fl["C"], fl["Z"], fl["V"], fl["N"]
-    c.sp = 0xF0
-    kind = unit.kind if unit else "call"
-    if kind == "nmi":
-        c.push(RET_ADDR >> 8)             # the interrupt frame: return address, then the status byte
-        c.push(RET_ADDR & 0xFF)
-        c.push(c.get_p(0))
-        end_sp = 0xF0
-    else:
-        ra = RET_ADDR - 1
-        c.push(ra >> 8)
-        c.push(ra & 0xFF)
-        end_sp = 0xF0
-    c.pc = entry
-    visited = set()
-    last = None
-    in_nmi = False
-    depth = 0                              # JSRs not yet returned (RESET moves the stack pointer, so it cannot be used)
-    for _ in range(MAX_STEPS):
-        if c.pc == RET_ADDR and c.sp == end_sp:
-            break
-        if unit is not None and not in_nmi:
-            if kind == "tail" and depth == 0 and c.pc in unit.entries and c.pc not in unit.body:
-                bus.exit_pc = c.pc
-                break
-            if c.pc in unit.spins and bus.ram[config.NMI_WAIT_ADDR] != 0:
-                # the frame's NMI arrives while the unit waits for it
-                c.push(c.pc >> 8)
-                c.push(c.pc & 0xFF)
-                c.push(c.get_p(0))
-                c.i = 1
-                c.pc = unit.nmi_pc
-                in_nmi = True
-        if unit is not None and c.pc not in unit.code and c.pc != RET_ADDR:
-            raise Bail("control left the code")      # a mutated state made a computed jump go astray
-        if not in_nmi:
-            visited.add(c.pc)
-        if trace:
-            trace(c, in_nmi)
-        try:
-            last = c.step()[0]
-        except ValueError as e:
-            raise Bail(str(e))
-        if last == "RTI" and in_nmi:
-            in_nmi = False
-        elif not in_nmi and last == "JSR":
-            depth += 1
-        elif not in_nmi and last == "RTS":
-            depth -= 1
-    else:
-        raise Bail("timeout")
-    return bus, bytes([c.a, c.x, c.y, pack_p(c)]), visited
+    """Run one call on nes1's CPU: starts at `entry` with `ram` and registers `regs4` (A X Y P), hardware reads answered
+    by `io`; ends when the unit returns (or, for a tail unit, reaches another entry). Returns (bus, regs bytes, visited):
+    bus.ram the exit RAM, bus.first_read the RAM bytes read before written, bus.exit_pc; raises Bail when the call
+    cannot be replayed. `prg` is unused (nes1 has the ROM); trace(cpu, in_nmi) is called before every instruction."""
+    return nes1.client().replay(entry, ram, regs4, io, unit, trace)
 
 
 def same_exit(rec_ram, got_ram, scratch_live):

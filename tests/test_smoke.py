@@ -85,6 +85,16 @@ class SmokeTest(unittest.TestCase):
                 self.assertTrue(os.path.isfile(path))
                 self.assertGreater(os.path.getsize(path), 100)
 
+    def test_one_emulator(self):
+        """Decision D8: all 6502 emulation is nes1's; only the opcode table stays in Python."""
+        from nesrecomp.machine.opcodes import OPCODES
+        from nesrecomp.vectors.record import EFF
+        self.assertEqual(len(OPCODES), 151)
+        self.assertEqual(set(EFF), set(OPCODES))
+        for gone in ("cpu6502", "nes_lite"):
+            self.assertFalse(os.path.exists(os.path.join(REPO, "nesrecomp", "machine", gone + ".py")))
+        self.assertTrue(config.NES1_RUN.endswith(("nes1-run", "nes1-run.exe")) or os.environ.get("NESRECOMP_NES1_RUN"))
+
     def test_no_stale_names(self):
         stale = re.compile("ti" + "er", re.I)
         for top in ("nesrecomp", os.path.join("games", config.GAME)):

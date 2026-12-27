@@ -2,7 +2,6 @@
 out/
 build/
 *.nes
-!tests/data/nestest/nestest.nes
 *.bin
 *.wasm
 *.o

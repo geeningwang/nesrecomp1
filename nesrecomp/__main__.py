@@ -2,7 +2,8 @@
 
 Five stages, run in this order (default: all five). The game is chosen with NESRECOMP_GAME (default pacman; see
 games/<game>/profile.py); paths and defaults are in config.py.
-  prepare  copy the disassembly, rebuild the ROM (ca65/ld65), convert the movie, self-test (tools, nestest)
+  prepare  copy the disassembly, rebuild the ROM (ca65/ld65), convert the movie, build nes1-run (the emulator, ../nes1),
+           self-test (tools, nes1's CPU against the nestest log)
                                                                         -> <OUT>/source/{disassembly,rom,replay}
   tests    record real calls from the movie, generate more calls inside the profile's value ranges (expected results
            from the original 6502 code), then the unit list and one fact sheet per routine
@@ -17,7 +18,9 @@ games/<game>/profile.py); paths and defaults are in config.py.
                                                                         -> <WORK>/results, <WORK>/trace.bin
   package  assemble the output folder (include, ROUTINE_MAP.md, program/, verification/); --frontend also lets the
            LLM agent write the playable front end (until the shared runtime replaces it, roadmap L2)
-Stages that run C programs (lift, check) need a host that may execute freshly built binaries; they use the local
+All 6502 emulation runs in nes1 (decision D8): tests records the movie and replays calls in nes1-run, lift's triage and
+check replay calls and the trace there. Stages that run built programs (prepare, tests, lift, check) need a host that may
+execute freshly built binaries; they use the local
 gcc/clang and fail with a clear message when a binary cannot start. Every step is also a module that can be run alone,
 e.g. python3 -m nesrecomp.vectors.fuzz, python3 -m nesrecomp.check.triage.
 
@@ -126,15 +129,35 @@ def copy_and_build_inputs(args):
                                  "--frames", config.INPUT_FRAMES), args)
 
 
+def build_nes1(args):
+    """Build nes1-run (nes1's core and headless tool) with CMake, unless NESRECOMP_NES1_RUN names one."""
+    if os.environ.get("NESRECOMP_NES1_RUN"):
+        print("nes1-run: %s (NESRECOMP_NES1_RUN)" % config.NES1_RUN)
+        return 0
+    core = os.path.join(config.NES1, "core")
+    if not os.path.isdir(core):
+        print("error: %s not found (nes1, the emulator). Clone https://github.com/geeningwang/nes1 next to this repository "
+              "or set NESRECOMP_NES1." % core)
+        return 1
+    if not shutil.which("cmake"):
+        print("cmake not found: cannot build nes1-run")
+        return 0 if os.path.exists(config.NES1_RUN) else 1
+    if not os.path.exists(os.path.join(config.NES1_BUILD, "CMakeCache.txt")):
+        rc = run(["cmake", "-S", core, "-B", config.NES1_BUILD, "-DCMAKE_BUILD_TYPE=Release"], args)
+        if rc:
+            return rc
+    return run(["cmake", "--build", config.NES1_BUILD, "-j4", "--target", "nes1-run"], args)
+
+
 def self_test(args):
-    """Tools and inputs present; the Python 6502 core against the nestest log."""
+    """Tools and inputs present; nes1's CPU against the nestest log."""
     bad = 0
     print("python3: %s" % sys.version.split()[0])
     cc = config.find_cc()
     if cc:
         print("C compiler: %s" % cc)
     else:
-        print("no C compiler found (set CC): needed by lift, verify, mutate and trace")
+        print("no C compiler found (set CC): needed by lift and check")
         bad += 1
     why = llm.problem(args)
     if why:
@@ -146,15 +169,22 @@ def self_test(args):
             out = "?"
         print("LLM agent: %s %s, model %s" % (args.llm, out.split("\n")[-1] if out else "", args.model))
     for name, path in (("disassembly", config.ASM), ("RAM names", config.RAM_INC), ("ROM", config.ROM),
-                       ("guide", config.GUIDE), ("movie", config.MOVIE)):
+                       ("guide", config.GUIDE), ("movie", config.MOVIE), ("nes1-run", config.NES1_RUN)):
         ok = os.path.exists(path)
         print("%-12s %s%s" % (name, path, "" if ok else "  MISSING"))
         bad += not ok
-    if os.path.exists(config.NESTEST_ROM) and os.path.exists(config.NESTEST_LOG):
-        if run(config.module_cmd("check.nestest"), args):
+    if all(os.path.exists(p) for p in (config.NESTEST_ROM, config.NESTEST_LOG, config.NESTEST_CHECK, config.NES1_RUN)):
+        out = os.path.join(config.WORK, "nestest")
+        if not args.dry_run:
+            shutil.rmtree(out, ignore_errors=True)
+        if run([config.NES1_RUN, config.NESTEST_ROM, "--dump", out, "--init-pc", "C000", "--frames", "1",
+                "--trace-frames", "1", "--digest"], args) \
+                or run([sys.executable, config.NESTEST_CHECK, os.path.join(out, "trace_f000001.txt"),
+                        "--log", config.NESTEST_LOG], args):
+            print("nes1's CPU check failed (or nes1-run cannot start on this host)")
             bad += 1
     else:
-        print("nestest files not found (%s): skipping the CPU check" % config.NESTEST_ROM)
+        print("nestest files or nes1-run not found (%s): skipping the CPU check" % config.NESTEST_ROM)
     return 1 if bad else 0
 
 
@@ -220,7 +250,7 @@ def llm_front_end(args):
 
 
 def stage_prepare(args):
-    return copy_and_build_inputs(args) or self_test(args)
+    return copy_and_build_inputs(args) or build_nes1(args) or self_test(args)
 
 
 def stage_tests(args):

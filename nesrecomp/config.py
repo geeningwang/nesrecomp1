@@ -169,8 +169,6 @@ def include_file(name):
     raise FileNotFoundError("header %s not found in %s" % (name, " or ".join(INCLUDE_DIRS)))
 
 
-NESTEST_ROM = os.path.join(REPO, "tests", "data", "nestest", "nestest.nes")
-NESTEST_LOG = os.path.join(REPO, "tests", "data", "nestest", "nestest.log.txt")
 
 # --- the LLM agent (nesrecomp/llm.py) ----------------------------------------------------------------------------------
 LLM_BACKEND = "gemini"                # gemini (Gemini CLI, GEMINI_API_KEY) or copilot (GitHub Copilot CLI); env NESRECOMP_LLM
@@ -184,7 +182,14 @@ COPILOT_CONTEXT = "long_context"      # the 1M window
 COPILOT_ALLOW = "write,shell(gcc:*),shell(cc:*),shell(clang:*),shell(python3:*)"
 COPILOT_DENY = "shell(rm),shell(git),shell(gcloud),shell(ssh),shell(scp),shell(curl),shell(wget),shell(sudo)"
 # --- nes1 (decision D8: the only 6502 emulator) ------------------------------------------------------------------------
-NES1_RUN = os.environ.get("NESRECOMP_NES1_RUN") or None   # path of nes1-run; set: single calls run on nes1 (call mode)
+# Every 6502 emulation (recording, the whole-program trace, single calls) runs in nes1's core through its headless tool
+# nes1-run (core/tools/nes1_run.cpp), built by the prepare stage with CMake.
+NES1 = os.path.abspath(os.environ.get("NESRECOMP_NES1") or os.path.join(os.path.dirname(REPO), "nes1"))
+NES1_BUILD = os.path.join(NES1, "build", "core")
+NES1_RUN = os.environ.get("NESRECOMP_NES1_RUN") or os.path.join(NES1_BUILD, "nes1-run" + (".exe" if os.name == "nt" else ""))
+NESTEST_ROM = os.path.join(NES1, "test", "nestest.nes")
+NESTEST_LOG = os.path.join(NES1, "test", "nestest.log.txt")
+NESTEST_CHECK = os.path.join(NES1, "tool", "check_nestest.py")
 
 LIFT_ROUNDS = 3
 LIFT_JOBS = 3
