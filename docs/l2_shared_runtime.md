@@ -106,3 +106,11 @@ hashes (`games/pacman/frontend_golden.json`) stay as a test in `check`.
 **Decided 2026-12-29 (D12): (a) for L2.** Screens drawn with the NMI off take no time in the runtime; the L2 gate is
 "identical NMI by NMI, except the frame after an NMI-off screen"; replays of FCEUX movies use pads per NMI (made by the
 tools from the nes1 recording); frame identity is L3b's (option b or c then). The options were: (a) accept for L2 (screens drawn with the NMI off take no time; interactive play is unaffected; replays of FCEUX movies are converted to "pads per NMI" by the tools from the nes1 recording), and leave frame identity to L3b; (b) cycle costs from the original code (roadmap section 5, option 1) for the code that runs with the NMI off; (c) a per-game table, made by the tools from the nes1 recording, of how many frames each kind of NMI-off stretch takes.
+
+## 8. Follow-up: L3b (2026-12-29)
+
+Measured in `nes1` over the whole movie: Pac-Man touches the PPU during visible lines in 94 frames only, all inside the 51
+screens drawn with the NMI off (each starts about 1,000 cycles after the NMI, when the main code turns the NMI off; 21
+distinct access sequences; 9 repeat with identical cycle offsets, the others within about 210 cycles). So D12's NMI-level
+identity is the whole remaining gap to frame and scanline identity. Decided (D13): L3b is closed for now with that result;
+the fix, a per-game timing table made by the tools from the `nes1` recording and followed by the host, is kept for later.

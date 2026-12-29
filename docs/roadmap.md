@@ -1,8 +1,8 @@
 # nesrecomp1: goals, gaps and roadmap
 
 Status (2026-12-29): **decisions D1-D12 taken. L3a (`nes1` the only 6502 emulator), L1 (simpler pipeline with triage) and
-L2 (shared runtime in `nes1`) done on Pac-Man. Next: L3b (frame and scanline identity with FCEUX, including the timing of
-screens drawn with the NMI off); L4-L7 not started.**
+L2 (shared runtime in `nes1`) done on Pac-Man; L3b closed for now with NMI-level identity (D13). Next: L4 (a
+game-independent toolchain); L5-L7 not started.**
 
 This document carries the goals of the original plan (`doc/plan.md`, git tag `pre-restructure`, read with
 `git show pre-restructure:doc/plan.md`) over to the current project, which produces **readable C written by an LLM and
@@ -38,6 +38,7 @@ The old code stays in the repository's history under that tag (D7): the runtime 
 | D10 | Where the shared runtime lives | **In `nes1`**: the lifted mode in `core/`, the players (SDL2, web, headless) in `platform/`; `package` copies the sources a game needs into `lifted_c/runtime/` so the output folder builds on its own. Design: [l2_shared_runtime.md](l2_shared_runtime.md) (decided 2026-12-29). |
 | D11 | Timing model of the runtime (section 5) | **Option 2, synchronisation points**: machine time advances only when the game waits for the NMI and in `$2002` polls (later sprite-0 polls and IRQs); measured per game. Option 1 only if a game needs it (decided 2026-12-29). |
 | D12 | Screens the game draws with the NMI off (L2 measurement) | **Take no time in the runtime for L2** (transitions about a frame shorter; movie replays use pads per NMI); frame-exact timing of these stretches is part of L3b (decided 2026-12-29). |
+| D13 | L3b: frame- and scanline-exact timing of screens drawn with the NMI off | **(d) for now**: L3b is closed with NMI-level identity (D1 holds NMI by NMI, frame and scanline level deferred); the fix, option (c) (a per-game timing table from the `nes1` recording), is kept for later (decided 2026-12-29). |
 
 ## 2a. Principles (2026-12-26)
 
@@ -229,6 +230,16 @@ is retired.
   frame digests.
 
 ### L3 Frame- and scanline-level identity with FCEUX (D1, D4)
+
+**State: L3a done (2026-12-27); L3b closed for now (2026-12-29, D13 = (d) for now).** Reached: the lifted Pac-Man on the
+shared runtime equals the original in `nes1` (FCEUX-identical) NMI by NMI over the whole movie; every frame in which the game
+touches the PPU only in vblank is exact (all but 94 of 113,002). Not reached: frame- and scanline-exact timing of the 51
+screens the game draws with the NMI off (measured: 21 distinct access sequences, each starting about 1,000 cycles after the
+NMI, 9 of them with identical cycle offsets on every repeat, the others within about 210 cycles); transitions are about a
+frame shorter and replays of FCEUX movies use pads per NMI. Deferred fix, option (c): a per-game timing table made by the
+tools from the `nes1` recording (start offset and cycle offset of every access of each NMI-off screen, keyed by its access
+sequence), followed by the host as the lifted C makes its accesses; unseen sequences fall back to an estimate. A direct
+FCEUX run (its instrumented dump runner) was not made: `nes1` is the reference.
 
 - Connect `../nes1` (environment variable to be added, like `NESRECOMP_DISASSEMBLY`): run FCEUX's dump runner on the same
   replay and compare the shared runtime's frame and scanline digests with `compare_dumps.py`; drill down with
