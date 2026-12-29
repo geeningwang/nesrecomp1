@@ -158,7 +158,9 @@ def triage(rows, records, funcs, prg, asm, verdicts):
             for k, where, val in [("ram", a, rec["ram_in"][a]) for a in ram] + [("reg", j, rec["regs"][j]) for j in regs]:
                 seen, basis = obs.values(rec["fid"], k, where)
                 for v in vmap.get(label, []):
-                    if v["kind"] == k and v["where"] == where and val not in v["allowed"]:
+                    applies = all((rec["ram_in"][w] if wk == "ram" else rec["regs"][w]) in wv
+                                  for wk, w, wv in v.get("when_parsed", []))
+                    if applies and v["kind"] == k and v["where"] == where and val not in v["allowed"]:
                         impossible_by.append(dict(input=field_name(k, where), value="$%02X" % val,
                                                   allowed=v["values"], reason=v.get("reason", "")))
                 if seen is not None and val not in seen:

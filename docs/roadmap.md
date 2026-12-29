@@ -1,7 +1,8 @@
 # nesrecomp1: goals, gaps and roadmap
 
-Status: **decisions D1-D7 taken on 2026-12-26. L1 (simpler pipeline with triage) is implemented in the code (2026-12-26) but
-not run yet; L2-L7 are not started.**
+Status (2026-12-28): **decisions D1-D9 taken. L3a (`nes1` the only 6502 emulator) done; L1 (simpler pipeline with triage)
+done, gate passed on Pac-Man. Next: L2 (shared runtime on the `nes1` core), then L3b (frame and scanline identity with
+FCEUX); L4-L7 not started.**
 
 This document carries the goals of the original plan (`doc/plan.md`, git tag `pre-restructure`, read with
 `git show pre-restructure:doc/plan.md`) over to the current project, which produces **readable C written by an LLM and
@@ -87,7 +88,7 @@ changes. **Battery save (`$6000-$7FFF`)** stays a goal for the games that have i
 | G4 runtime | one verified runtime shared by all games and platforms | one LLM-written front end per game | the shared runtime (L2) |
 | G5 coverage | 99.9997-100% generated execution; dispatcher misses reported | all 77 Pac-Man routines lifted; 6 never reached by the recording; 161 failing generated vectors (15 routines) | a per-game coverage report in a fixed format |
 | G7 evidence | manifests per milestone | `PROVENANCE.md`, stage logs in `lifted_c/verification/reports/` | a machine-readable run manifest (commits, ROM SHA-1, model, counts) |
-| G8 movies | 3000-frame smoke segment per movie; full-length movies not run | the walkthrough movie: 113,002 frames (31 minutes), played whole by default; **but the Python model goes out of step with it** (game over on stage 0 at frame 11,059, then 22 minutes of attract mode; see L1) | an FCEUX-identical recording (`nes1`, L3a); more movies per game |
+| G8 movies | 3000-frame smoke segment per movie; full-length movies not run | the walkthrough movie: 113,002 frames (31 minutes), played whole by default, in `nes1` since L3a (the former Python model went out of step with it, see L1) | more movies per game |
 | oracle | `nes1` submodule | none in the chain; reference hashes committed | connect `../nes1` (L3) |
 
 ## 5. The open technical question: timing within a frame
@@ -115,9 +116,14 @@ Each step ends with a gate: a command, its expected result, and the recorded evi
 
 ### L1 A simpler pipeline, with a triage loop for failing generated calls
 
-**State: implemented, not run yet.** The code follows the design below; [overview.md](overview.md) describes it as built.
-Still to do: the gate (a run on the VM). Meanwhile `tests` and `check` play the whole movie by default; PyPy is being tried to make the
-Python recording faster until `nes1` takes over all 6502 emulation (L3, D8).
+**State: done, gate passed on 2026-12-28** (run on the VM with `nes1` recording the whole movie). `lift`: 0 real failures in
+13,851 calls (1,800 real, 12,051 generated); every one of the 37 failing generated calls is `impossible` by one of 70
+verdicts in `games/pacman/verdicts.json`; `check`: the whole-program trace of all 112,957 frames passes. LLM use: 1 Helium call
+(`sub_D1EB`, whose caller reads A, found by the `nes1` recording), 9 Neon calls (two repairs on generated calls; both failed and
+were undone). **The verdicts were drafted by the agent and marked reviewed on the owner's instruction ("make your best
+guess"); no person has checked them** (`reviewed_by` says so in every entry). Changes made during the gate: a routine is kept
+when only generated calls fail (the triage decides about them); a failed repair of existing C is undone; verdicts may carry a
+`when` condition; the value-range check of `fuzz` counts only bytes a real call reads. Output folder regenerated from the run.
 
 Two changes are made together, because the triage loop is the main new part of the simpler pipeline. The items proposed
 earlier for Pac-Man (reaching the 6 unreached routines, the frame-count drift, the mutation test, a sound comparison, the

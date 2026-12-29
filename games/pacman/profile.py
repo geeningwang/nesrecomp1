@@ -71,6 +71,9 @@ LOCAL_DOMAIN = {
     "sub_C4EC": {0x87: range(0, 0x14, 2)},   # title screen: $87 is the even index of the cast-list step
     "loc_C1DE": {0x3F: (0, 2, 4)},           # title/attract loop: tbl_C1F5 has three entries
     "loc_C9DD": {0x3F: range(0, 0x12, 2)},   # game loop: tbl_CA0D has nine entries
+    # title screen: $50/$51 hold the last Select/Start bits (AND #$04 / AND #$08) to detect a new press; they become
+    # Pac-Man's directions only when the game starts ($CFAE stores 1 in both)
+    "ofs_000_C3BD_02": {0x50: (0, 4), 0x51: (0, 8)},
 }
 
 # --- fact sheets (lift/facts.py) -------------------------------------------------------------------------------------

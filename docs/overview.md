@@ -79,8 +79,9 @@ next `tests` run no longer generates such calls.
 
 The heart of the pipeline is the loop inside `lift` (`nesrecomp/lift/lift.py`, function `process`). It runs once per
 routine. Routines go in **waves, callees first** (a routine is lifted only after the routines it calls, so the agent can use
-their headers and notes), up to `--jobs` routines in parallel (default 3). A routine whose C already exists and passes its
-calls is kept (`--redo` lifts it again).
+their headers and notes), up to `--jobs` routines in parallel (default 3). A routine whose C already exists and passes every
+**real** call is kept (`--redo` lifts it again); calls it fails that are all generated are left to the triage, so working C is
+not thrown away for a state the game may never have.
 
 ```mermaid
 flowchart TD
@@ -99,7 +100,7 @@ flowchart TD
     F3 --> R
     R -->|yes| S["Next round: repair model (gemini-4-neon) with the<br/>repair prompt; a new session when the model changes,<br/>else the same session (--resume latest / --continue) (lift/prompts/repair_routine.md);<br/>the agent reads failure.txt"]
     S --> C
-    R -->|no| X["still failing after 3 rounds:<br/>the last attempt stays in OUT/lifted_c/src;<br/>the triage decides"]
+    R -->|no| X["still failing after 3 rounds:<br/>a new routine keeps its last attempt;<br/>a repair of existing C is undone<br/>(the C from before is put back);<br/>the triage decides"]
 ```
 
 What the agent sees and what it does not: it gets the fact sheet (annotated source, named RAM operands, a few observed calls,
@@ -122,9 +123,12 @@ failing call) and triages each failing call (`check/triage.py`):
 | `impossible` | the input value lies outside a **reviewed** verdict of `games/<game>/verdicts.json` | accepted: the game cannot have this state |
 
 A verdict is: routine, input (`$0089` or `A`/`X`/`Y`), the values the game can have there, the reason from the code, and
-`"reviewed": true`. Example: `sub_C821`, `$0089`, `0-3`, "`$C6F2` sets `$0089` to 0 when the cartoon starts and `$C848` adds 1
-per eaten ghost; the cartoon has four ghosts". Reviewed verdicts narrow the value ranges of the test generator
-(`config.py` merges them into `LOCAL_DOMAIN` and `REG_DOMAIN`).
+`"reviewed": true` (with `reviewed_by`). Example: `sub_C821`, `$0089`, `0-4`, "`$C6F2`/`$C77A` set `$0089` to 0 when a cartoon
+phase starts and it counts the four ghosts". Reviewed verdicts narrow the value ranges of the test generator (`config.py`
+merges them into `LOCAL_DOMAIN` and `REG_DOMAIN`). A verdict may carry a condition, `"when": {"$001A": "$01-$7F"}`: it then
+holds only for calls whose entry values of those inputs are in the given sets (a value that is real in one state of the
+routine and impossible in another, e.g. `$0089 = 4` is real in phase 1 of the cartoon but not while Pac-Man moves right).
+Conditional verdicts only judge failing calls; they do not narrow the generator's ranges.
 
 **Acceptance rule of `lift`:** every routine has no real failure, and every failing generated call is `impossible`. "Kept after
 3 rounds without explanation" is not accepted. When the rule is not met, `lift` stops with `triage.md`; the person repairs the

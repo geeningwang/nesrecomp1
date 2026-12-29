@@ -231,7 +231,9 @@ def failure_report(kind, text, vectors, label, vector=None):
 
 
 def already_passes(cc, label, vectors, asm):
-    """True when the lifted C of `label` exists in the package, compiles and passes the harness."""
+    """True when the lifted C of `label` exists in the package, compiles and passes every real call of the harness.
+    Failing generated calls do not count here: the triage after the lift decides about them (repair pass for calls it
+    finds probably real, a reviewed verdict for the others), so a routine is not lifted again from scratch for them."""
     if not os.path.exists(os.path.join(config.SRC, label + ".c")):
         return False, ""
     ok, _ = compile_check_pkg(cc, label)
@@ -239,6 +241,11 @@ def already_passes(cc, label, vectors, asm):
         return False, ""
     ok, text = run_harness(cc, label, vectors, asm)
     line = next((l for l in text.split("\n") if l.startswith(label)), "")
+    if not ok and line:
+        _, listed = run_harness(cc, label, vectors, asm, list_bad=True)
+        bad = [l.split() for l in listed.split("\n") if l.startswith("BAD ")]
+        if bad and all(len(b) > 3 and b[3] == "fuzz" for b in bad):
+            return True, line.strip() + " (only generated calls fail: left to the triage)"
     return ok, line.strip()
 
 
@@ -269,6 +276,14 @@ def process(label, args, asm, deps, cc, template, repair_tpl, vectors, repair=No
         prompt = repair_tpl.replace("{LABEL}", label).replace("{CC}", cc).replace("{ROUND}", "1").replace(
             "{MAX_ROUNDS}", str(args.rounds))
     open(os.path.join(wd, "prompt.txt"), "w").write(prompt)
+    # every round installs its C in the package before testing it; when a repair of existing C fails in every round,
+    # the C from before the repair is put back (it passed every real call: the repair was for a generated call)
+    before = {}
+    if repair is not None:
+        for ext, src_dir in ((".c", config.SRC), (".h", config.SRC), (".notes.md", config.NOTES_DIR)):
+            src = os.path.join(src_dir, label + ext)
+            if os.path.exists(src):
+                before[src] = open(src, "rb").read()
     for rnd in range(1, args.rounds + 1):
         res["rounds"] = rnd
         if args.fake_from:
@@ -336,6 +351,10 @@ def process(label, args, asm, deps, cc, template, repair_tpl, vectors, repair=No
         res["status"] = "fail"
     else:
         res["status"] = "fail"
+    if res["status"] == "fail" and before and not args.dry_run:
+        for path, data in before.items():
+            open(path, "wb").write(data)
+        res["notes"] = (res.get("notes", "") + "; repair failed: the C from before the repair was put back").lstrip("; ")
     res["seconds"] = round(time.time() - t0)
     return res
 

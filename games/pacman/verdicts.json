@@ -1,4 +1,598 @@
 {
-  "_about": "Triage verdicts of Pac-Man (see nesrecomp/check/triage.py). Each entry: routine, input ($XXXX RAM byte or A/X/Y), values the game can have there (e.g. \"0-3\" or \"$00,$02\"), reason (evidence from the code, with addresses), reviewed (only true entries count). The lift stage writes proposals to <WORK>/results/verdicts_proposed.json.",
-  "verdicts": []
+ "_about": "Triage verdicts of Pac-Man (see nesrecomp/check/triage.py). Each entry: routine, input ($XXXX RAM byte or A/X/Y), values the game can have there (e.g. \"0-3\" or \"$00,$02\"), reason (evidence from the code, with addresses), reviewed (only true entries count); optional when: {\"$XXXX\": values, ...}, the verdict then holds only for calls whose entry values of those inputs are in the given sets. The lift stage writes proposals to <WORK>/results/verdicts_proposed.json. reviewed_by: who reviewed the entry.",
+ "verdicts": [
+  {
+   "routine": "ofs_000_C458_04",
+   "input": "$028E",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_000_C458_04",
+   "input": "$028F",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_000_C458_04",
+   "input": "$0290",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_000_C458_04",
+   "input": "$0291",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CA1F_04",
+   "input": "$0037",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CA9D_02",
+   "input": "$0037",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CC0F_06",
+   "input": "$0032",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CC0F_06",
+   "input": "$0037",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CC3C_08",
+   "input": "$0032",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CC3C_08",
+   "input": "$0035",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CC3C_08",
+   "input": "$0036",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CCE6_0C",
+   "input": "$0032",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CCE6_0C",
+   "input": "$0033",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CCE6_0C",
+   "input": "$0034",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CCE6_0C",
+   "input": "$0035",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CCE6_0C",
+   "input": "$0036",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CCE6_0C",
+   "input": "$0037",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_E74B_10",
+   "input": "$028C",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_E74B_10",
+   "input": "$028D",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_E74B_10",
+   "input": "$028E",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_E74B_10",
+   "input": "$028F",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_E74B_10",
+   "input": "$0290",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_E74B_10",
+   "input": "$0291",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_C812",
+   "input": "$028E",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_C812",
+   "input": "$028F",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_C812",
+   "input": "$0290",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_C812",
+   "input": "$0291",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_D9AB",
+   "input": "$0032",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_D9AB",
+   "input": "$0033",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_D9AB",
+   "input": "$0035",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_D9AB",
+   "input": "$0036",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_D9AB",
+   "input": "$0037",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_DA5C",
+   "input": "$028C",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_DA5C",
+   "input": "$028D",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_DA5C",
+   "input": "$028E",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_DA5C",
+   "input": "$028F",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_DA5C",
+   "input": "$0290",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_DA5C",
+   "input": "$0291",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "vec_C0FA_NMI",
+   "input": "$0045",
+   "values": "$07",
+   "reason": "OAM DMA page. The only write is $C0A6 in the reset code (LDA #>ram_oam = $07; STA ram_for_4014); the NMI writes it to $4014.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "loc_C1DE",
+   "input": "$0045",
+   "values": "$07",
+   "reason": "OAM DMA page. The only write is $C0A6 in the reset code (LDA #>ram_oam = $07; STA ram_for_4014).",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "vec_C0FA_NMI",
+   "input": "$00F4",
+   "values": "$8E",
+   "reason": "Sound pointer low byte. The only write is $EE2B in sub_EE18 (sound init, run by the reset code before NMIs are enabled): LDA tbl_F08C (= $8E).",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "vec_C0FA_NMI",
+   "input": "$00F7",
+   "values": "$40",
+   "reason": "Sound engine constant. The only write is $EE34 in sub_EE18 (sound init, run by the reset code): LDA #$40; STA ram_00F7.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "loc_C9DD",
+   "input": "$00F7",
+   "values": "$40",
+   "reason": "Sound engine constant. The only write is $EE34 in sub_EE18 (sound init, run by the reset code): LDA #$40; STA ram_00F7.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_EE5C_update_sound_engine",
+   "input": "$00F7",
+   "values": "$40",
+   "reason": "Sound engine constant. The only write is $EE34 in sub_EE18 (sound init, run by the reset code): LDA #$40; STA ram_00F7.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_C821",
+   "input": "$0089",
+   "values": "0-4",
+   "reason": "Attract cartoon only (sub_C821 is called from sub_C812, which is called only by the cartoon handlers at $C728 and $C7D8). $89 counts there: reset to 0 at $C6F2 (phase 1) and $C77A (phase 2); phase 1 counts the 4 ghosts that enter ($C80F, called 4 times, at X = $E0, $D1, $C2, $B3); phase 2 counts the 4 ghosts eaten ($C848). After the 4th, $8A=$40 holds the handler in the freeze branch until the cartoon ends at $C7C8 ($89 = 4). So $89 is 0-4 whenever sub_C821 runs.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_C812",
+   "input": "$001A",
+   "values": "$00,$01,$FF",
+   "reason": "In the attract cartoon obj[0] holds Pac-Man's velocity, not his position: sub_E9A5 adds obj (x_hi:x_lo) to the sprite position ($E9BE-$E9CA). The cartoon sets it to $FF:$00 (-1 px per frame, moving left) at $C6E8 and to $01:$50 (moving right) at $C760; nothing else writes it while the cartoon runs. So x_hi is $00 (before the first set), $01 or $FF.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_C821",
+   "input": "$001A",
+   "values": "$00,$01,$FF",
+   "reason": "In the attract cartoon obj[0] holds Pac-Man's velocity, not his position: sub_E9A5 adds obj (x_hi:x_lo) to the sprite position ($E9BE-$E9CA). The cartoon sets it to $FF:$00 (-1 px per frame, moving left) at $C6E8 and to $01:$50 (moving right) at $C760; nothing else writes it while the cartoon runs. So x_hi is $00 (before the first set), $01 or $FF.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_000_C458_04",
+   "input": "$001A",
+   "values": "$00,$FF",
+   "when": {
+    "$0088": "2"
+   },
+   "reason": "In the attract cartoon obj[0] holds Pac-Man's velocity, not his position: sub_E9A5 adds obj (x_hi:x_lo) to the sprite position ($E9BE-$E9CA). The cartoon sets it to $FF:$00 (-1 px per frame, moving left) at $C6E8 and to $01:$50 (moving right) at $C760; nothing else writes it while the cartoon runs. So x_hi is $00 (before the first set), $01 or $FF. In phase 1 ($88 = 2, handler $C728) it is $FF (or $00 before $C6E8); $01 is set only when phase 2 begins ($C760, $88 becomes 4). Generated call 2970 combines phase 1 with velocity $01, so sub_C821 runs with $89 = 4 and reads tbl_C924 past its 4 entries.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_D20F",
+   "input": "$00D9",
+   "values": "0-4",
+   "reason": "Ghosts eaten with the current power pellet. Reset to 0 at $E001 when a power pellet starts frightened mode; incremented at $D292 when a ghost is eaten (after indexing the 4-entry score tables tbl_D2E3/tbl_D2E7 with it). There are 4 ghosts and an eaten ghost is no longer frightened, so at most 4 are eaten per pellet.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_D0EF",
+   "input": "$00D0",
+   "values": "0-5",
+   "when": {
+    "$009C": "$FF"
+   },
+   "reason": "Scatter/chase phase index. Reset to 0 at $CEDE when phase_secs[0-7] ($0097-$009E) are loaded from tbl_EC3A; incremented at $D15B when phase_countdown runs out, and the next duration is loaded from phase_secs[index]. A duration of $FF stops the countdown ($D147: CMP #$FF), so the index never passes the first $FF entry: schedules 1-3 of tbl_EC3A have $FF at index 5 (schedule 0 at index 7).",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CE35_00",
+   "input": "$0068",
+   "values": "$00-$16,$FF",
+   "reason": "Stage of player 1. Set to $FF at game start ($C9CF); incremented at $CE91 only while below $16 ($CE8B: CMP #$16; BEQ skips the INC).",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CE35_00",
+   "input": "$0069",
+   "values": "0-1",
+   "reason": "Written only at $C99F, $CBC0, $CC8B (LDA #$00), $CC9A (LDA #$01) and $CCA8 (A = lives_p1, which is 0 on that path: the BNE before it was not taken).",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_000_C458_04",
+   "input": "$028D",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_C812",
+   "input": "$028D",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CC0F_06",
+   "input": "$0034",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CC3C_08",
+   "input": "$0037",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CC3C_08",
+   "input": "$0034",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_D9AB",
+   "input": "$0034",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "loc_C168",
+   "input": "$0045",
+   "values": "$07",
+   "reason": "OAM DMA page. The only write is $C0A6 in the reset code (LDA #>ram_oam = $07; STA ram_for_4014).",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "loc_C9DD",
+   "input": "$0045",
+   "values": "$07",
+   "reason": "OAM DMA page. The only write is $C0A6 in the reset code (LDA #>ram_oam = $07; STA ram_for_4014).",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "vec_C0FA_NMI",
+   "input": "$00F5",
+   "values": "$F0",
+   "reason": "Sound pointer high byte. The only write is $EE30 in sub_EE18 (sound init, run by the reset code before NMIs are enabled): LDA tbl_F08C+1 (= $F0).",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CA9D_02",
+   "input": "$0067",
+   "values": "0-4",
+   "reason": "Lives of player 1. Set to 1 (demo, $C9B2) or 3 ($C9C3) when a game starts; +1 once per game at 10,000 points ($E0BD, guarded by the flag $006B set just before); -1 per death ($CC83). So 0-4.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_D20F",
+   "input": "$0048",
+   "values": "$00,$FF",
+   "reason": "Demo flag. Written only with $FF ($C0E0 reset, $C1BD title) and $00 ($C445, when a game starts).",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_C821",
+   "input": "$0089",
+   "values": "0-3",
+   "when": {
+    "$001A": "$01-$7F"
+   },
+   "reason": "With a positive velocity (phase 2 of the attract cartoon, $1A = $01 set at $C760) $89 counts the ghosts eaten so far. After the 4th ($89 becomes 4 at $C848) $8A = $40 makes the handler take the freeze branch ($C78E) until the cartoon ends at $C7C8, so sub_C821 (reached only through $C7D8 when $8A = 0) never runs with $89 = 4 and a positive velocity. With velocity $FF (phase 1) it returns at once ($C823).",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CE35_00",
+   "input": "$0069",
+   "values": "0",
+   "when": {
+    "$0068": "$FF"
+   },
+   "reason": "Stage $FF means the player has not started a stage yet: set at game start ($C9CF) after the player data were cleared ($C9B9, retry = 0); player 2's data ($0077-$0086, also cleared there) are swapped into $0067 when the turn changes, so player 2's first turn also has retry 0. Every real call with stage $FF has $69 = 0, including the two-player game of the movie. ($CC9A sets retry = 1 only for the player who just died, before the swap.)",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_D20F",
+   "input": "$00D9",
+   "values": "0-3",
+   "when": {
+    "$00B8": "$04",
+    "$0088": "$01,$03,$05,$07,$09,$0B,$0D,$0F"
+   },
+   "reason": "Ghost slot 0 (state $00B8, frightened bit 0 of $88). sub_D20F checks collisions only for ghosts in state 4 ($D222: CMP #$04) and eats one only if its frightened bit is set ($D270). Eating sets its state to 8 (eyes) and increments kill_cnt ($D292); the bit is cleared only when the eyes are back home ($D5E9-$D5F4, state 2). A power pellet sets $88 = $0F and kill_cnt = 0 together (sub_DFC6, $DFD4/$E001). So a ghost in state 4 with its bit set has not been eaten since the pellet, and kill_cnt is at most 3 (it is 4 only when all four were eaten).",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_D20F",
+   "input": "$00D9",
+   "values": "0-3",
+   "when": {
+    "$00BA": "$04",
+    "$0088": "$02,$03,$06,$07,$0A,$0B,$0E,$0F"
+   },
+   "reason": "Ghost slot 1 (state $00BA, frightened bit 1 of $88). sub_D20F checks collisions only for ghosts in state 4 ($D222: CMP #$04) and eats one only if its frightened bit is set ($D270). Eating sets its state to 8 (eyes) and increments kill_cnt ($D292); the bit is cleared only when the eyes are back home ($D5E9-$D5F4, state 2). A power pellet sets $88 = $0F and kill_cnt = 0 together (sub_DFC6, $DFD4/$E001). So a ghost in state 4 with its bit set has not been eaten since the pellet, and kill_cnt is at most 3 (it is 4 only when all four were eaten).",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_D20F",
+   "input": "$00D9",
+   "values": "0-3",
+   "when": {
+    "$00BC": "$04",
+    "$0088": "$04-$07,$0C-$0F"
+   },
+   "reason": "Ghost slot 2 (state $00BC, frightened bit 2 of $88). sub_D20F checks collisions only for ghosts in state 4 ($D222: CMP #$04) and eats one only if its frightened bit is set ($D270). Eating sets its state to 8 (eyes) and increments kill_cnt ($D292); the bit is cleared only when the eyes are back home ($D5E9-$D5F4, state 2). A power pellet sets $88 = $0F and kill_cnt = 0 together (sub_DFC6, $DFD4/$E001). So a ghost in state 4 with its bit set has not been eaten since the pellet, and kill_cnt is at most 3 (it is 4 only when all four were eaten).",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "sub_D20F",
+   "input": "$00D9",
+   "values": "0-3",
+   "when": {
+    "$00BE": "$04",
+    "$0088": "$08-$0F"
+   },
+   "reason": "Ghost slot 3 (state $00BE, frightened bit 3 of $88). sub_D20F checks collisions only for ghosts in state 4 ($D222: CMP #$04) and eats one only if its frightened bit is set ($D270). Eating sets its state to 8 (eyes) and increments kill_cnt ($D292); the bit is cleared only when the eyes are back home ($D5E9-$D5F4, state 2). A power pellet sets $88 = $0F and kill_cnt = 0 together (sub_DFC6, $DFD4/$E001). So a ghost in state 4 with its bit set has not been eaten since the pellet, and kill_cnt is at most 3 (it is 4 only when all four were eaten).",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CC0F_06",
+   "input": "$00BE",
+   "values": "$08",
+   "when": {
+    "$00B8": "$00-$07,$09-$FF",
+    "$00BA": "$00-$07,$09-$FF",
+    "$00BC": "$00-$07,$09-$FF"
+   },
+   "reason": "The freeze after a ghost is eaten (script 6). The only place that sets script 6 is $D29D in sub_D20F, right after it sets the eaten ghost's state to 8 ($D294-$D296, ghost slots $00B8-$00BE). The script ends at $CC1F-$CC2B, which finds that state 8 (LDX #$FE / INX / INX / CMP $B8,X / BNE, no bound) and turns it into 6 (eyes). So while script 6 runs exactly one ghost slot holds 8: if slots 0-2 do not, slot 3 does. Every real call has one slot = 8. Without one, the 6502 loop runs on through zero page (generated calls 5051, 5221, 5257, 5291 write $06 into $00F6).",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  }
+ ]
 }

@@ -38,11 +38,6 @@ def norm_addr(a):
     return 0x2000 | (a & 7) if 0x2000 <= a < 0x4000 else a
 
 
-def in_domain(a, v):
-    d = DOMAIN.get(a)
-    return d is None or v in d
-
-
 Bail = nes1.Bail   # a call that cannot be replayed (one class, also when this module runs as __main__)
 
 
@@ -176,6 +171,7 @@ def main():
 
     # 1. validate the replay oracle against the recorded exits
     bad = 0
+    viol = {}          # (address, value) -> routines whose real call read a value outside the value domain
     for r in recs:
         entry = int(funcs[r["fid"]]["addr"], 16)
         io = mk_io(r["events"])
@@ -185,6 +181,11 @@ def main():
             print("replay bailed on a real vector for", funcs[r["fid"]]["label"], e)
             bad += 1
             continue
+        label = funcs[r["fid"]]["label"]
+        for a in bus.first_read:       # only bytes the routine read: the generator mutates nothing else
+            dom = LOCAL_DOMAIN.get(label, {}).get(a, DOMAIN.get(a))
+            if dom is not None and r["ram_in"][a] not in dom:
+                viol.setdefault((a, r["ram_in"][a]), set()).add(label)
         d = same_exit(r["ram_out"], bus.ram, r["sl"])
         okregs = all(((r["out_m"] >> j) & 1) == 0 or r["rout"][min(j, 3)] == regs[min(j, 3)] for j in range(3))
         if io.events != r["events"]:
@@ -199,8 +200,9 @@ def main():
             bad += 1
             print("replay mismatch", funcs[r["fid"]]["label"], "ram diff at", d)
     print("replay oracle: %d of %d real vectors reproduced exactly" % (len(recs) - bad, len(recs)))
-    viol = sum(1 for r in recs for a in DOMAIN if not in_domain(a, r["ram_in"][a]))
-    print("value-domain check: %d violations among the real entry states" % viol)
+    print("value-domain check: %d values outside the profile's domains read by real calls" % len(viol))
+    for (a, v), labels in sorted(viol.items()):
+        print("  $%04X = %02X read by %s: widen DOMAIN/LOCAL_DOMAIN in the profile" % (a, v, ", ".join(sorted(labels))))
 
     # 2. coverage-guided mutation
     fuzz = []

@@ -95,7 +95,10 @@ def load_verdicts(path=None):
         if not v.get("reviewed"):
             continue
         kind, where = parse_input(v["input"])
-        out.append(dict(v, kind=kind, where=where, allowed=parse_values(v["values"])))
+        # optional "when": {"$0088": "2", ...}: the verdict holds only for calls whose entry values of those inputs
+        # are in the given sets (for a value that is real in one state of the routine and impossible in another)
+        when = [parse_input(k) + (parse_values(w),) for k, w in v.get("when", {}).items()]
+        out.append(dict(v, kind=kind, where=where, allowed=parse_values(v["values"]), when_parsed=when))
     return out
 
 
@@ -103,6 +106,8 @@ VERDICTS = load_verdicts()
 LOCAL_DOMAIN = {k: dict(v) for k, v in globals().get("LOCAL_DOMAIN", {}).items()}
 REG_DOMAIN = {}
 for _v in VERDICTS:
+    if _v["when_parsed"]:
+        continue           # a conditional verdict only judges failing calls; the generator's domains are unconditional
     if _v["kind"] == "ram":
         _d = LOCAL_DOMAIN.setdefault(_v["routine"], {})
         _old = _d.get(_v["where"])

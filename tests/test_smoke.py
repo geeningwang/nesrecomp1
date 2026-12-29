@@ -238,6 +238,17 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(props[0]["values"], "$00,$03")
         self.assertFalse(props[0]["reviewed"])
 
+    def test_conditional_verdict(self):
+        """A verdict with "when" holds only for calls whose entry values match; call 2 has $0089=$37 and $001A=0."""
+        def v(when):
+            return dict(routine="sub_C821", input="$0089", values="0-3", reason="r", reviewed=True, kind="ram",
+                        where=0x89, allowed=config.parse_values("0-3"),
+                        when_parsed=[config.parse_input(k) + (config.parse_values(w),) for k, w in when.items()])
+        tri, _ = self.run_triage([[2, "fuzz", "crash"]], [v({"$001A": "$01-$7F"})])
+        self.assertNotEqual(tri["routines"]["sub_C821"]["calls"][0]["verdict"], "impossible")
+        tri, _ = self.run_triage([[2, "fuzz", "crash"]], [v({"$001A": "$00"})])
+        self.assertEqual(tri["routines"]["sub_C821"]["calls"][0]["verdict"], "impossible")
+
     def test_reviewed_verdict_makes_it_impossible(self):
         v = dict(routine="sub_C821", input="$0089", values="0-3", reason="$C6F2 sets it to 0; four ghosts", reviewed=True,
                  kind="ram", where=0x89, allowed=config.parse_values("0-3"))
