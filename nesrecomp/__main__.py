@@ -16,10 +16,11 @@ games/<game>/profile.py); paths and defaults are in config.py.
            reviewed verdict in games/<game>/verdicts.json (see check/triage.py).
   check    every routine against all calls, the whole-program trace replay; --mutate adds the mutation test
                                                                         -> <WORK>/results, <WORK>/trace.bin
-  package  assemble the output folder (include, ROUTINE_MAP.md, program/, verification/); --frontend also lets the
-           LLM agent write the playable front end (until the shared runtime replaces it, roadmap L2)
+  package  assemble the output folder (include, ROUTINE_MAP.md, program/, verification/, the shared runtime of nes1 in
+           runtime/ and a CMakeLists.txt that builds the playable game on it); then build it and compare the game with
+           the original NMI by NMI (check/runtime.py)                    -> <OUT>/lifted_c, <WORK>/results/runtime_check.md
 All 6502 emulation runs in nes1 (decision D8): tests records the movie and replays calls in nes1-run, lift's triage and
-check replay calls and the trace there. Stages that run built programs (prepare, tests, lift, check) need a host that may
+check replay calls and the trace there. Stages that run built programs (prepare, tests, lift, check, package) need a host that may
 execute freshly built binaries; they use the local
 gcc/clang and fail with a clear message when a binary cannot start. Every step is also a module that can be run alone,
 e.g. python3 -m nesrecomp.vectors.fuzz, python3 -m nesrecomp.check.triage.
@@ -41,7 +42,7 @@ STAGES = ("prepare", "tests", "lift", "check", "package")
 DEFAULT_STAGES = STAGES
 OLD_STAGES = {"check (nestest)": "prepare", "record": "tests", "fuzz": "tests", "units": "tests", "facts": "tests",
               "verify": "lift (and check)", "trace": "check", "mutate": "check --mutate",
-              "platform": "package --frontend"}
+              "platform": "package (the shared runtime of nes1 replaced the LLM front end, roadmap L2)"}
 
 
 class Tee:
@@ -234,21 +235,6 @@ def whole_program_trace(args):
     return rc
 
 
-def llm_front_end(args):
-    """The front end written by the LLM agent (until the shared runtime of roadmap step L2 replaces it)."""
-    cmd = config.module_cmd("frontend.generate", *llm.forward(args))
-    if args.rounds:
-        cmd += ["--rounds", str(args.rounds)]
-    if args.install:
-        cmd.append("--install")
-    if args.fake_from:
-        cmd += ["--fake-from", args.fake_from]
-    if args.dry_run:
-        cmd.append("--dry-run")
-    print("$ " + " ".join(cmd), flush=True)
-    return stream(cmd)
-
-
 def stage_prepare(args):
     return copy_and_build_inputs(args) or build_nes1(args) or self_test(args)
 
@@ -344,10 +330,12 @@ def stage_check(args):
 
 
 def stage_package(args):
+    """Write the output folder (with the shared runtime, D10), then build the game on it and compare it with the original
+    NMI by NMI (check/runtime.py, D12)."""
     rc = run(config.module_cmd("package"), args)
-    if rc or not args.frontend:
+    if rc:
         return rc
-    return llm_front_end(args)
+    return run(config.module_cmd("check.runtime"), args)
 
 
 HANDLERS = dict(prepare=stage_prepare, tests=stage_tests, lift=stage_lift, check=stage_check, package=stage_package)
@@ -381,9 +369,6 @@ def main():
     ap.add_argument("--draft", action="store_true", help="lift: let the LLM agent draft the reasons of the triage proposals")
     ap.add_argument("--mutate", action="store_true", help="check: also run the mutation test (hours)")
     ap.add_argument("--rerecord", action="store_true", help="check: record trace.bin again even if it exists")
-    ap.add_argument("--frontend", action="store_true",
-                    help="package: let the LLM agent write the front end (until the shared runtime replaces it)")
-    ap.add_argument("--install", action="store_true", help="package --frontend: copy a passing front end into the package")
     args = llm.finish_arguments(ap.parse_args())
     for s in args.stages:
         if s not in STAGES:

@@ -1,8 +1,8 @@
 # nesrecomp1: goals, gaps and roadmap
 
-Status (2026-12-28): **decisions D1-D9 taken. L3a (`nes1` the only 6502 emulator) done; L1 (simpler pipeline with triage)
-done, gate passed on Pac-Man. Next: L2 (shared runtime on the `nes1` core), then L3b (frame and scanline identity with
-FCEUX); L4-L7 not started.**
+Status (2026-12-29): **decisions D1-D12 taken. L3a (`nes1` the only 6502 emulator), L1 (simpler pipeline with triage) and
+L2 (shared runtime in `nes1`) done on Pac-Man. Next: L3b (frame and scanline identity with FCEUX, including the timing of
+screens drawn with the NMI off); L4-L7 not started.**
 
 This document carries the goals of the original plan (`doc/plan.md`, git tag `pre-restructure`, read with
 `git show pre-restructure:doc/plan.md`) over to the current project, which produces **readable C written by an LLM and
@@ -35,6 +35,9 @@ The old code stays in the repository's history under that tag (D7): the runtime 
 | D7 | Old instruction-level recompiler | **Git history only** (tag `pre-restructure`). Parts of it may be read or reused as reference (for example the old runtime for D2), but it is not restored as an output. |
 | D8 | 6502 emulation | **One emulator only: `nes1`** (C++, FCEUX-identical, in the workspace). Every function of the Python machine moves into `nes1`; the Python 6502 core and NES model are removed. Python keeps only the orchestration (decided 2026-12-26). |
 | D9 | Which code becomes `nes1` | **B**: the portable core (`runtime/` of `nesrecomp1`, tag `pre-restructure`: C API, all mappers of the collection, FCEUX-identical) moves into the `nes1` repository as its core library, with a portable headless tool (`record`, `trace`, `call`, `nestest` modes); `nes1`'s Win32 program can switch to it later. Design: [l3a_nes1_emulator.md](l3a_nes1_emulator.md) (decided 2026-12-26). |
+| D10 | Where the shared runtime lives | **In `nes1`**: the lifted mode in `core/`, the players (SDL2, web, headless) in `platform/`; `package` copies the sources a game needs into `lifted_c/runtime/` so the output folder builds on its own. Design: [l2_shared_runtime.md](l2_shared_runtime.md) (decided 2026-12-29). |
+| D11 | Timing model of the runtime (section 5) | **Option 2, synchronisation points**: machine time advances only when the game waits for the NMI and in `$2002` polls (later sprite-0 polls and IRQs); measured per game. Option 1 only if a game needs it (decided 2026-12-29). |
+| D12 | Screens the game draws with the NMI off (L2 measurement) | **Take no time in the runtime for L2** (transitions about a frame shorter; movie replays use pads per NMI); frame-exact timing of these stretches is part of L3b (decided 2026-12-29). |
 
 ## 2a. Principles (2026-12-26)
 
@@ -209,6 +212,11 @@ is FCEUX-identical) is the fix; the claim "a 36,000-frame walkthrough of the fir
 corrected when they are rewritten.
 
 ### L2 The shared runtime (D2)
+
+Design and results: [l2_shared_runtime.md](l2_shared_runtime.md) (D10-D12 decided 2026-12-29). **State: done 2026-12-29**:
+lifted mode in `nes1`, players (headless, SDL2, web), `package` builds the game on the runtime, `check/runtime.py`: the
+whole movie equal to the original NMI by NMI except around the 51 screens drawn with the NMI off (D12); the LLM front end
+is retired.
 
 - A hand-written runtime that the lifted C links against through the existing interface (`GameState g`, `nes_io_read`,
   `nes_io_write`, `wait_for_nmi`, `nmi_handler`): PPU, APU, controllers, OAM DMA, the frame loop, replay input, and the

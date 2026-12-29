@@ -7,6 +7,7 @@ usage: python3 -m nesrecomp.vectors.trace [--frames N] [--out <WORK>/trace.bin] 
 Format: "TRC1", u32 event count, then events of 8 bytes: u8 kind (0 read, 1 write, 2 NMI marker), u8 value,
 u16 address, u32 aux (OAM DMA page hash, or the RAM hash for a marker). The RAM hash is FNV-1a over $0000-$07FF
 without the stack page ($0100-$01FF) and the scratch bytes $00-$15, which the lifted code is allowed to use differently.
+Also writes <out>.in (the converted movie) and <out>.nmi (the frame of every NMI, used by check/runtime.py).
 """
 import argparse
 import os
@@ -26,7 +27,7 @@ def main():
     movie_in = args.out + ".in"
     frames = convert(config.MOVIE, config.ROM, movie_in, args.frames or None)   # 0: the whole movie
     subprocess.run([nes1.require(), "trace", config.ROM, "--input", movie_in, "--frames", str(frames),
-                    "--out", args.out, "--scratch-top", str(config.SCRATCH_TOP)], check=True)
+                    "--out", args.out, "--scratch-top", str(config.SCRATCH_TOP), "--nmi-frames", args.out + ".nmi"], check=True)
 
 
 if __name__ == "__main__":

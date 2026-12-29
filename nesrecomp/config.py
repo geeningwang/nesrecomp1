@@ -159,10 +159,7 @@ INCLUDE_DIRS = [INCLUDE, GAME_INCLUDE]
 HARNESS = os.path.join(PACKAGE_DIR, "harness")
 PROMPTS = os.path.join(PACKAGE_DIR, "lift", "prompts")
 STYLE = os.path.join(PACKAGE_DIR, "lift", "STYLE.md")
-FRONTEND = os.path.join(PACKAGE_DIR, "frontend")
-FRONTEND_PROMPTS = os.path.join(FRONTEND, "prompts")
-FRONTEND_SPEC = os.path.join(FRONTEND, "SPEC.md")
-FRONTEND_GOLDEN = os.path.join(GAME_DIR, "frontend_golden.json")
+REFERENCE_FRAMES = os.path.join(GAME_DIR, "reference_frames.json")   # frame digests of the original (FCEUX-verified), hashes only
 
 
 def include_file(name):

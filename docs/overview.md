@@ -5,8 +5,8 @@ nesrecomp1 takes the disassembly of one NES game and produces, for that game:
 1. **readable C**, one function per assembly routine, with structured control flow and a named RAM layout (`lifted_c/src`);
 2. **evidence** that this C behaves like the original 6502 code (test calls, a triage of every failing call, a whole-program
    replay, optionally a mutation test);
-3. a **playable front end** (picture, sound, controllers; SDL2 window or WebAssembly page). Today an LLM writes it
-   (`package --frontend`); it is to be replaced by a shared, hand-written runtime ([roadmap.md](roadmap.md), step L2).
+3. a **playable game**: the lifted C built on the shared, hand-written runtime of `nes1` (picture, sound, controllers; SDL2
+   window, web page, headless player; [l2_shared_runtime.md](l2_shared_runtime.md), decisions D10-D12).
 
 An LLM writes all of the C (through the Gemini CLI or the GitHub Copilot CLI, section 5). Tools that are written once, by hand, and contain no LLM decide whether the C is accepted.
 
@@ -16,14 +16,14 @@ An LLM writes all of the C (through the Gemini CLI or the GitHub Copilot CLI, se
 |---|---|---|
 | `lifted_c/src/*.c`, `notes/*.md` | the LLM agent (`lift` stage, section 5), one agent per routine | the C harness replays every recorded and generated call of the routine; no real call fails, and every failing generated call is judged `impossible` by a reviewed verdict (triage, section 2); the whole program reproduces the recorded trace (`check`) |
 | `games/<game>/verdicts.json` | a person, from proposals of the triage (optionally drafted by the LLM agent with `--draft`) | reviewed by a person (`"reviewed": true`) |
-| `lifted_c/platform/pacman_play.c`, `web/`, `Makefile` | the LLM agent (`package --frontend`), from `nesrecomp/frontend/SPEC.md`; to be replaced (L2) | `nesrecomp/frontend/check.py` passes: builds, pictures equal to the reference frames, sound, command line |
+| `lifted_c/runtime/`, `CMakeLists.txt`, `program/game_entry.c` | `package`: a copy of `nes1`'s shared runtime (hand-written, no LLM) and the build of the game on it | `check/runtime.py` (run by `package`): the game plays the movie on the runtime and equals the original in `nes1` NMI by NMI |
 | vectors, fact sheets, headers, harness, trace, spec, prompts | the tools of this repository (Python and C, no LLM) | nestest, oracle replay of every recorded call (`prepare`, `tests`) |
 
 Behaviour oracle: the original 6502 code, run by `nes1` (`../nes1`, its portable core and headless tool `nes1-run`,
 FCEUX-identical; its CPU is compared with the nestest log in `prepare`). It is the only 6502 emulator of the project
 (decision D8): it plays the movie for the recording and the trace, and replays single calls for the generator and the triage.
-Picture oracle: digests of 120 frames of a 3,000-frame replay from an instruction-level NES runtime (git tag
-`pre-restructure`, `nrt_test`; verified against FCEUX), committed as `games/pacman/frontend_golden.json` (hashes only).
+Picture oracle: `nes1` playing the original ROM (every frame's digest); as a check of the oracle itself, 120 frames of a
+3,000-frame replay from the FCEUX-verified runtime are committed as `games/pacman/reference_frames.json` (hashes only).
 
 ## 2. The workflow
 
@@ -45,7 +45,7 @@ flowchart LR
     T["2 tests<br/>record real calls, generate calls,<br/>unit list, fact sheets"]
     L["3 lift<br/>LLM writes each routine (main cycle),<br/>verify all, triage every failing call"]
     C["4 check<br/>all routines against all calls,<br/>whole-program trace, (--mutate)"]
-    K["5 package<br/>output folder<br/>(--frontend: LLM front end, until L2)"]
+    K["5 package<br/>output folder, the game built<br/>on nes1's shared runtime,<br/>runtime check (NMI by NMI)"]
 
     DIS --> P
     NT --> P
@@ -142,10 +142,10 @@ real failures or reviews the proposals, then runs `tests` and `lift` again (rout
 | `tests` | `vectors/record.py` (`nes1-run record` plays the whole movie unless `--frames N`; `asm_model.py`); `vectors/fuzz.py` (calls replayed by `nes1-run call`, `machine/nes1.py`); `lift/units.py`; `lift/facts.py` (after `fuzz`, so the sheets list the coverage) | ROM, movie, `bank_FF.asm`, `bank_ram.inc`, profile (`LABELS`, `DOMAIN`, `LOCAL_DOMAIN`), reviewed verdicts, `pacman_ram.h`, `<OUT>/docs/disassembly_guide.md` | `<WORK>/vectors/vectors.bin`, `vectors.json`, `vectors_all.bin`, `coverage.json`; `<WORK>/include_gen/pacman_units.h`, `<WORK>/registry.h`, `<WORK>/facts/<label>.md` | Python |
 | `lift` | `lift/lift.py` (main cycle; `lift/prompts/`, `lift/STYLE.md`, `harness/harness.c`, `vectors/explain.py`); `check/verify.py`; `check/triage.py`; repair passes (`lift.py --repair-from`) | fact sheets, headers, `bank_FF.asm`, the guide, notes of lifted callees; `vectors_all.bin` for the harness and the triage; `games/<game>/verdicts.json` | `<OUT>/lifted_c/src/<label>.c/.h`, `lifted_c/notes/<label>.notes.md`; `<WORK>/lift/report.md`; `<WORK>/results/final_verification.json`, `.md`, `triage.json`, `.md`, `verdicts_proposed.json` | the LLM agent (Gemini or Copilot CLI), a C compiler, a host that may run built programs |
 | `check` | `check/verify.py`; `vectors/trace.py`, `lift/trampoline.py`, `harness/trace_test.c`; with `--mutate` `check/mutate.py` | `lifted_c/src/`, `vectors_all.bin`, ROM, movie | `<WORK>/results/final_verification.json`, `.md`, `<WORK>/trace.bin`, `<WORK>/build/trace/pacman_main.c`, PASS/FAIL | same |
-| `package` | `package.py`; with `--frontend` `frontend/generate.py`, `frontend/SPEC.md`, `frontend/prompts/`, `frontend/check.py`, `frontend/palette.py` | `lifted_c/src/`, `<WORK>/results/`, `<WORK>/trace.bin`; for the front end the CHR data, the replays, `games/pacman/frontend_golden.json` | `<OUT>/lifted_c/include/`, `program/`, `verification/` (with the triage), `ROUTINE_MAP.md`; with `--frontend --install` also `platform/`, `web/`, `assets/`, `Makefile` | Python; for `--frontend` the LLM agent, gcc, SDL2 and Emscripten (optional) |
+| `package` | `package.py`; `check/runtime.py` | `lifted_c/src/`, `<WORK>/results/`, `<WORK>/trace.bin` (+ `.nmi`, `.in`), `nes1`'s `core/`, `core/lifted/`, `platform/lifted/`, `common/`, `games/pacman/reference_frames.json` | `<OUT>/lifted_c/include/`, `program/` (with `game_entry.c`), `runtime/`, `CMakeLists.txt`, `verification/` (with the triage and `reports/runtime_check.md`), `ROUTINE_MAP.md`; `<WORK>/results/runtime_check.md` | Python, CMake, a C/C++ compiler; SDL2 and Emscripten optional (window, web page) |
 
 Options: `--labels`, `--llm`, `--cli`, `--model`, `--effort`, `--context`, `--jobs`, `--rounds`, `--redo`, `--triage-rounds`, `--draft`,
-`--frames`, `--attempts`, `--borrow`, `--seed`, `--mutate`, `--rerecord`, `--frontend`, `--install`, `--dry-run`,
+`--frames`, `--attempts`, `--borrow`, `--seed`, `--mutate`, `--rerecord`, `--dry-run`,
 `--fake-from DIR` (see `--help`). Old stage names (`record`, `fuzz`, `verify`, `trace`, `platform`, ...) are refused with the
 name of the stage they are now part of. Every step is also a module that runs alone, for example
 `python3 -m nesrecomp.vectors.fuzz` or `python3 -m nesrecomp.check.triage`; `python3 -m nesrecomp.check.tables` (every
@@ -167,9 +167,8 @@ constant table in the lifted C is a slice of the ROM) is run by hand.
 | `nesrecomp/check/` | `verify.py` (lists every failing call), `triage.py` (verdicts), `mutate.py`, `tables.py` | `lift`, `check` |
 | `nesrecomp/harness/` | `harness.c` (replays calls on one routine; with `NESRECOMP_LIST_BAD` one line per failing call), `trace_test.c` (replays the trace on the whole program), `main.h` | `lift`, `check` |
 | `nesrecomp/include/` | `nes_io.h`, `nes_platform.h`: the interface between lifted C and a runtime | `lift`, `check`, `package` |
-| `nesrecomp/frontend/` | front-end spec, prompts, gate, palette (to be replaced, roadmap L2) | `package --frontend` |
 | `nesrecomp/package.py` | assembles the output package | `package` |
-| `games/pacman/` | `profile.py` (routines, value ranges, labels, names), `verdicts.json` (triage verdicts), `include/pacman_ram.h` (RAM layout), `frontend_golden.json` (reference frame hashes) | all |
+| `games/pacman/` | `profile.py` (routines, value ranges, labels, names), `verdicts.json` (triage verdicts), `include/pacman_ram.h` (RAM layout), `reference_frames.json` (reference frame hashes) | all |
 | `tests/` | `test_smoke.py` (imports, command line, verdict parsing, triage rules) | `python3 -m unittest tests.test_smoke` |
 
 ## 5. The LLM step
@@ -189,13 +188,13 @@ constant table in the lifted C is a slice of the ROM) is run by hand.
 The agent works in a private folder and can read only what the orchestrator copied there. The lift report
 (`<WORK>/lift/report.md`) lists the model of every round.
 
-**The call log, for later analysis of the agent.** Every LLM call (lift, repair, triage repair, `--draft`, front end) appends
+**The call log, for later analysis of the agent.** Every LLM call (lift, repair, triage repair, `--draft`) appends
 one JSON line to `<WORK>/llm/calls.jsonl` (environment variable `NESRECOMP_LLM_LOG` to put it elsewhere):
 
 | Field | Content |
 |---|---|
 | `kind`, `time`, `seconds`, `game` | `call`, start time (UTC), duration |
-| `purpose`, `meta` | `lift`, `repair`, `triage-repair`, `triage-draft`, `frontend`, `frontend-repair`; routine, round, callees, triage vector |
+| `purpose`, `meta` | `lift`, `repair`, `triage-repair`, `triage-draft`; routine, round, callees, triage vector |
 | `backend`, `model`, `repair`, `continued_session` | which CLI and model, whether it was a repair round and continued a session |
 | `workdir`, `shell_allowed`, `command` | where it ran, which programs it could run, the command line (the prompt as `<prompt>`) |
 | `prompt` | the full prompt |
@@ -230,8 +229,6 @@ the repair prompt, and Neon reads the files it needs (the current C, `failure.tx
   `nesrecomp/lift/prompts/`.
 - **Triage reasons (`lift --draft`):** the proposals, the assembly and the guide; the agent writes a value range and a reason
   per proposal into `proposals.json` and may never set `reviewed` (prompt `lift/prompts/triage_reason.md`).
-- **Front end (`package --frontend`, until L2):** `nesrecomp/frontend/SPEC.md`, the headers and sources of the lifted program,
-  the CHR data and the replays. The gate report is the only feedback in repair rounds.
 
 ## 6. The tests
 
@@ -249,10 +246,11 @@ the repair prompt, and Neon reads the files it needs (the current C, `failure.tx
    unit. Reads return the recorded values, writes must match, RAM must hash equal at every NMI.
 6. **Mutation test, table check.** `check --mutate` (`check/mutate.py`); `check/tables.py` (every constant table in the C is a
    slice of the ROM).
-7. **Front end (`package --frontend`).** `frontend/check.py`: (a) headless, SDL2 and WebAssembly builds without warnings; (b) 120
-   frames of the 3,000-frame replay hashed with `hash64` must be reproduced exactly at a frame offset of 0-24 (at least 95% must
-   match); (c) sound: silent while the game is silent, enough audible seconds later, no clipping; (d) `--hash`, `--ppm`,
-   `--wav`, `--chr` work.
+7. **Runtime check (`check/runtime.py`, run by `package`).** Builds the output folder's CMake project (the lifted C on
+   `runtime/`), plays the whole movie in its headless player with the pads given per NMI, and compares, NMI by NMI, the
+   picture, nametables, palette and sprite memory with `nes1` playing the original. All must be equal except around a screen
+   drawn with the NMI off (D12: the NMI before and the two after). Also: `nes1`'s run of the original against the 120
+   committed reference frames.
 
 ## 7. Where things go
 
@@ -269,8 +267,8 @@ lifted_c/src, notes lift: the readable C and the agents' notes
 lifted_c/include, program, ROUTINE_MAP.md, verification/
                     package: headers, the generated main loop and trace test, the routine map, the verification and the
                     triage, verification/reports/ (stage logs, lift report, coverage, LLM usage)
-lifted_c/platform, web, assets, Makefile, verification/frontend_*
-                    package --frontend --install (until the shared runtime of L2)
+lifted_c/runtime, CMakeLists.txt, program/game_entry.c
+                    package: nes1's shared runtime and the build of the playable game (SDL2, web, headless)
 ```
 
 `NESRECOMP_WORK` (default `out/pacman` in the repository, ignored by git) holds vectors, fact sheets, harness builds, traces,
@@ -288,15 +286,16 @@ game's reviewed verdicts are in `games/<game>/verdicts.json` (committed: they co
   113,002 frames, 31 minutes; the run of 2026-12-26 used only the first 36,000). Routines the recording never reaches (stage clear,
   intermissions) are tested on borrowed states only. The triage can show that a failing input never occurred in the
   recording, not that it can never occur; that needs the written reason of a reviewed verdict.
-- Frame timing is not cycle exact. The front end's frame count runs ahead of the reference by a few frames early and about 20 later
-  in the stage (the count of `$2002` polls differs); pictures are identical at those offsets.
-- Sound is checked for presence and pitch only. Names in the C are the agents' choices; nobody has reviewed them.
+- Frame timing (D11, D12): time passes only at the frame and in vblank polls; a screen the game draws with the NMI off takes
+  no time (Pac-Man: 51 such screens, 42 frames over the movie), so the game is identical to the original NMI by NMI but runs
+  up to a frame ahead after each such screen; replays of FCEUX movies use pads per NMI. Frame identity is roadmap L3b.
+- Sound is the `nes1` APU's (FCEUX-identical); it has not been compared sample by sample with the original's run. Names in the C are the agents' choices; nobody has reviewed them.
 - Built into the code instead of the profile today:
   - ROM layout: mapper 0 with 16 KB PRG at `$C000` and 8 KB CHR (`vectors/`, `check/`; `nes1` itself has the mappers);
   - assembly conventions of this disassembly (`tbl_`, `_off`, `bra_` labels, `JMP (ram_indirect_jmp)` dispatch,
     `machine/asm_model.py`) and the scratch zero-page range `$00-$15`;
   - generated names (`pacman_units.h`, `pacman_run`, `pacman_main.c`, `pacman_ram.h`) in `lift/`, `harness/`, `package.py`,
-    the prompts and `SPEC.md`; the front-end gate's thresholds (silent frames, attract frames) and file names;
+    the prompts and `package.py` (`game_entry.c` calls `pacman_run`);
   - `prepare/build_rom.py` knows the layout of every game of the disassembly collection; the rest of the chain has only run for Pac-Man.
 - The goals of the original plan, what is missing and the order of work: [roadmap.md](roadmap.md).
 - A second game needs: a profile (`games/<game>/profile.py`: routine list, value ranges, RAM layout header), a mapper-aware NES

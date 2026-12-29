@@ -1,7 +1,7 @@
 """The LLM agent of the pipeline: the Gemini CLI or the GitHub Copilot CLI, run non-interactively in a work directory.
 
 Used by lift/lift.py (writing and repairing routines), check/triage.py --draft (reasons for verdict proposals) and
-frontend/generate.py (package --frontend). The rest of the pipeline never calls an LLM.
+the lift stage. The rest of the pipeline never calls an LLM.
 
 Backend: option --llm or environment variable NESRECOMP_LLM (default config.LLM_BACKEND).
   gemini   Gemini CLI (npm install -g @google/gemini-cli). Authentication: environment variable GEMINI_API_KEY (or
@@ -222,7 +222,7 @@ def run_agent(args, wd, prompt, continue_session=False, shell=DEFAULT_SHELL, log
     and its history would be billed in full; the work directory holds everything the repair needs (the current C,
     failure.txt, the fact sheet). The last model is kept in <wd>/.agent_model.
     repair: a repair round; it uses args.repair_model.
-    purpose, meta: what the call is for (e.g. "lift", "repair", "triage-draft", "frontend") and details (routine, round);
+    purpose, meta: what the call is for (e.g. "lift", "repair", "triage-draft") and details (routine, round);
     both go into the call log config.LLM_LOG together with the prompt, the answer, the token statistics and the timing.
     """
     model = args.repair_model if repair else args.model

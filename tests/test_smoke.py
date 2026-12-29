@@ -63,27 +63,31 @@ class SmokeTest(unittest.TestCase):
         self.assertTrue(config.PKG.startswith(config.OUT))
         self.assertTrue(config.ASM.startswith(os.path.join(config.OUT, "source", "disassembly")))
 
-    def test_golden_frames(self):
-        with open(config.FRONTEND_GOLDEN) as fh:
+    def test_reference_frames(self):
+        with open(config.REFERENCE_FRAMES) as fh:
             g = json.load(fh)
         self.assertEqual(len(g["frames"]), 120)
         for frame, digest in g["frames"].items():
             self.assertTrue(frame.isdigit())
             self.assertRegex(digest, r"^[0-9A-Fa-f]{16}$")
 
-    def test_palette(self):
-        from nesrecomp.frontend.palette import PALETTE
-        self.assertEqual(len(PALETTE), 64)
-        self.assertTrue(all(0 <= c <= 0xFFFFFF for c in PALETTE))
-
     def test_prompt_files_exist(self):
         for path in (os.path.join(config.PROMPTS, "lift_routine.md"), os.path.join(config.PROMPTS, "repair_routine.md"),
                      os.path.join(config.PROMPTS, "triage_reason.md"),
-                     config.STYLE, config.FRONTEND_SPEC, os.path.join(config.FRONTEND_PROMPTS, "first.md"),
-                     os.path.join(config.FRONTEND_PROMPTS, "repair.md")):
+                     config.STYLE):
             with self.subTest(path=path):
                 self.assertTrue(os.path.isfile(path))
                 self.assertGreater(os.path.getsize(path), 100)
+
+    def test_package_templates(self):
+        """The CMake project and game entry that package writes for the shared runtime (D10)."""
+        from nesrecomp import package
+        cm = package.CMAKE % dict(name="Pac-Man", slug="pacman", rom="../source/rom/game.nes")
+        self.assertIn("include(${NRT_RUNTIME}/platform/lifted/lifted_game.cmake)", cm)
+        ge = package.GAME_ENTRY % dict(ram="pacman_ram.h", run="pacman_run")
+        self.assertIn("nrt_lifted_game_entry", ge)
+        self.assertIn("nrt_lifted_game_ram", ge)
+        self.assertFalse(os.path.exists(os.path.join(REPO, "nesrecomp", "frontend")))
 
     def test_one_emulator(self):
         """Decision D8: all 6502 emulation is nes1's; only the opcode table stays in Python."""

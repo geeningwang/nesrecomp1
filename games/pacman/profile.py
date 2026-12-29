@@ -2,7 +2,7 @@
 
 nesrecomp/config.py imports this file by path (environment variable NESRECOMP_GAME=pacman, the default) and re-exports
 every public name. A second game gets its own folder `games/<game>/` with a `profile.py` that defines the same names,
-an `include/` folder with its named RAM header and, for the front end, a `frontend_golden.json`.
+an `include/` folder with its named RAM header and a `reference_frames.json` (frame digests of the original).
 
 The names are: identity and file names (SLUG ... INPUT_FRAMES), the routines to lift and the unit structure of the
 program (LABELS ... SPLIT_TABLES), the value domains of the test generator (SCRATCH_TOP, DOMAIN, LOCAL_DOMAIN) and the
@@ -20,8 +20,6 @@ RAM_HEADER = "pacman_ram.h"           # named RAM layout (GameState union) in ga
 MOVIE_NAME = "pacman_walkthrough.fm2"          # name of the movie in the disassembly's _misc folder and in source/replay
 INPUT_NAME = "pacman_walkthrough_3000f.in"     # the converted replay file in source/replay
 INPUT_FRAMES = 3000                            # frames of the movie that go into INPUT_NAME
-CHR_NAME = "pacman_chr.bin"                    # CHR data of the front end's assets/ folder (cut from the ROM)
-FRONTEND_SOURCE = "pacman_play.c"              # the front end's main source file, written into <package>/platform/
 
 # --- the 77 routines (units) of the game, by address ----------------------------------------------------------------
 LABELS = [
