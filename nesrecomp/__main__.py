@@ -172,8 +172,9 @@ def self_test(args):
     for name, path in (("disassembly", config.ASM), ("RAM names", config.RAM_INC), ("ROM", config.ROM),
                        ("guide", config.GUIDE), ("movie", config.MOVIE), ("nes1-run", config.NES1_RUN)):
         ok = os.path.exists(path)
-        print("%-12s %s%s" % (name, path, "" if ok else "  MISSING"))
-        bad += not ok
+        optional = name == "guide"   # background for the LLM only; the lift works without it
+        print("%-12s %s%s" % (name, path, "" if ok else "  not present (optional)" if optional else "  MISSING"))
+        bad += not ok and not optional
     if all(os.path.exists(p) for p in (config.NESTEST_ROM, config.NESTEST_LOG, config.NESTEST_CHECK, config.NES1_RUN)):
         out = os.path.join(config.WORK, "nestest")
         if not args.dry_run:
@@ -203,7 +204,7 @@ def whole_program_trace(args):
         print("error: no C compiler found (set CC)")
         return 1
     bd = os.path.join(config.BUILD, "trace")
-    main_c = os.path.join(bd, "pacman_main.c")
+    main_c = os.path.join(bd, config.MAIN_C)
     exe = os.path.join(bd, "trace_test")
     if not args.dry_run:
         os.makedirs(bd, exist_ok=True)
@@ -248,7 +249,8 @@ def stage_tests(args):
     if rc:
         return rc
     if args.dry_run:
-        print("DRY RUN: would write pacman_units.h, registry.h and %d fact sheets under %s" % (len(args.labels), config.WORK))
+        print("DRY RUN: would write %s, %s, registry.h and %d fact sheets under %s" % (config.UNITS_HEADER, config.GAME_CONFIG_H,
+                                                                                  len(args.labels), config.WORK))
         return 0
     from nesrecomp.lift import facts, units
     from nesrecomp.machine.asm_model import Asm

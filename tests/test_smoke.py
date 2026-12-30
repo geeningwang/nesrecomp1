@@ -82,9 +82,9 @@ class SmokeTest(unittest.TestCase):
     def test_package_templates(self):
         """The CMake project and game entry that package writes for the shared runtime (D10)."""
         from nesrecomp import package
-        cm = package.CMAKE % dict(name="Pac-Man", slug="pacman", rom="../source/rom/game.nes")
+        cm = package.CMAKE % dict(name="Pac-Man", slug="pacman", rom="../source/rom/game.nes", main="pacman_main.c")
         self.assertIn("include(${NRT_RUNTIME}/platform/lifted/lifted_game.cmake)", cm)
-        ge = package.GAME_ENTRY % dict(ram="pacman_ram.h", run="pacman_run")
+        ge = package.GAME_ENTRY % dict(run="pacman_run")
         self.assertIn("nrt_lifted_game_entry", ge)
         self.assertIn("nrt_lifted_game_ram", ge)
         self.assertFalse(os.path.exists(os.path.join(REPO, "nesrecomp", "frontend")))

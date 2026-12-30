@@ -45,6 +45,27 @@ def _load_profile():
 _profile = _load_profile()
 globals().update({k: v for k, v in vars(_profile).items() if not k.startswith("_")})
 
+# --- names the toolchain generates for the game (roadmap L4: derived from the profile, overridable there) ---------------
+UNITS_HEADER = globals().get("UNITS_HEADER") or SLUG + "_units.h"     # enum of the tail units' addresses
+RUN_FUNCTION = globals().get("RUN_FUNCTION") or SLUG + "_run"         # the trampoline: runs the game from the reset unit
+MAIN_C = globals().get("MAIN_C") or SLUG + "_main.c"                  # the generated file that holds it
+GAME_CONFIG_H = "game_config.h"   # generated: RAM header, scratch range and run function for the generic harness C
+# The NMI wait loop: `LDA <NMI_WAIT_RAM> / <NMI_WAIT_BRANCH> back`. BNE (Pac-Man): the main code sets the variable and
+# waits until the NMI clears it; BEQ (Mappy): the NMI sets it and the main code waits until it is nonzero.
+NMI_WAIT_BRANCH = globals().get("NMI_WAIT_BRANCH") or "BNE"
+
+
+def cpu_rom(path=None):
+    """The cartridge's PRG as the CPU sees it at $8000-$FFFF (32 KB; a 16 KB image is mirrored), from the iNES file.
+    Mapper 0 only (banked games come with roadmap L7). Index with addr - 0x8000."""
+    data = open(path or ROM, "rb").read()
+    prg = data[16:16 + data[4] * 0x4000]
+    if len(prg) == 0x4000:
+        prg = prg + prg
+    if len(prg) != 0x8000:
+        raise ValueError("%s: %d KB of PRG; only 16 or 32 KB (mapper 0) are supported" % (path or ROM, len(prg) // 1024))
+    return prg
+
 # --- triage verdicts -------------------------------------------------------------------------------------------------
 # games/<game>/verdicts.json holds the verdicts of the triage (check/triage.py): "this input of this routine never has
 # these values in the game", with the reason. Only verdicts with "reviewed": true count. Each one narrows the value range
@@ -175,9 +196,10 @@ def include_file(name):
 # --- the LLM agent (nesrecomp/llm.py) ----------------------------------------------------------------------------------
 LLM_BACKEND = "gemini"                # gemini (Gemini CLI, GEMINI_API_KEY) or copilot (GitHub Copilot CLI); env NESRECOMP_LLM
 GEMINI_MODEL = "gemini-helium"        # env GEMINI_MODEL: first attempt of every routine (fast, cheap)
-GEMINI_REPAIR_MODEL = "gemini-4-neon" # env GEMINI_REPAIR_MODEL: repair rounds and triage repairs (stronger)
-# chosen by a comparison on 2026-12-26 (three hard Pac-Man routines, 3 rounds each): Neon passed 2 of 3, Helium 1 (the
-# fastest and cheapest), Hydrogen 0; see docs/overview.md, section 5
+GEMINI_REPAIR_MODEL = "gemini-4-carbon"   # env GEMINI_REPAIR_MODEL: repair rounds and triage repairs (stronger)
+# Helium first: chosen by a comparison on 2026-12-26 (three hard Pac-Man routines, 3 rounds each: Neon passed 2 of 3,
+# Helium 1, the fastest and cheapest, Hydrogen 0; see docs/overview.md, section 5). Repairs: Carbon since 2026-12-29 (the
+# owner's choice; it was not in that comparison), Neon before
 COPILOT_MODEL = "gemini-4-hydrogen"
 COPILOT_EFFORT = "medium"
 COPILOT_CONTEXT = "long_context"      # the 1M window

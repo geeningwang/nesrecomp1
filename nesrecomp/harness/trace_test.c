@@ -15,7 +15,7 @@
 #include "nes_io.h"
 #include "nes_platform.h"
 #include "main.h"
-#include "pacman_ram.h"
+#include "game_config.h"
 
 GameState g;
 
@@ -28,7 +28,7 @@ static uint16_t canonical(uint16_t a) { return (a >= 0x2000 && a < 0x4000) ? (ui
 
 static uint32_t ram_hash(void) {
     uint32_t h = 0x811C9DC5u;
-    for (unsigned a = 0x16; a < 0x800; a++) {
+    for (unsigned a = GAME_SCRATCH_TOP; a < 0x800; a++) {
         if (a >= 0x100 && a < 0x200) continue;
         h = (h ^ g.raw[a]) * 0x01000193u;
     }
@@ -93,6 +93,6 @@ int main(int argc, char **argv) {
     ev = malloc((size_t)n_ev * sizeof *ev);
     if (!ev || fread(ev, sizeof *ev, n_ev, f) != n_ev) { fprintf(stderr, "truncated trace\n"); return 2; }
     fclose(f);
-    pacman_run();
+    GAME_RUN();
     return 0;
 }

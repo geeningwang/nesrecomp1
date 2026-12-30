@@ -97,15 +97,20 @@ def make_workdir(out, label, callees, cc, asm):
         shutil.rmtree(wd)
     for sub in ("include", "facts", "reference", "lifted", "logs"):
         os.makedirs(os.path.join(wd, sub))
-    shutil.copy(config.STYLE, wd)
+    with open(os.path.join(wd, os.path.basename(config.STYLE)), "w") as fh:   # with the game's header names
+        fh.write(read(config.STYLE).replace("{RAM_HEADER}", config.RAM_HEADER).replace("{UNITS_HEADER}", config.UNITS_HEADER))
     for h in (config.RAM_HEADER, "nes_io.h", "nes_platform.h"):
         shutil.copy(config.include_file(h), os.path.join(wd, "include"))
-    shutil.copy(os.path.join(config.INCLUDE_GEN, "pacman_units.h"), os.path.join(wd, "include"))
+    shutil.copy(os.path.join(config.INCLUDE_GEN, config.UNITS_HEADER), os.path.join(wd, "include"))
     shutil.copy(os.path.join(config.FACTS, label + ".md"), os.path.join(wd, "facts"))
     shutil.copy(config.ASM, os.path.join(wd, "reference"))
     shutil.copy(config.RAM_INC, os.path.join(wd, "reference"))
     shutil.copy(config.BANK_VAL_INC, os.path.join(wd, "reference"))
-    shutil.copy(config.GUIDE, os.path.join(wd, "reference", "guide.md"))
+    if os.path.exists(config.GUIDE):   # optional: not every game has a reader's guide
+        shutil.copy(config.GUIDE, os.path.join(wd, "reference", "guide.md"))
+    else:
+        with open(os.path.join(wd, "reference", "guide.md"), "w") as fh:
+            fh.write("# No reader's guide\n\nThere is no reader's guide for this game. Use the assembly.\n")
     have = []
     for c in sorted(callees):
         h = os.path.join(config.SRC, c + ".h")
@@ -136,7 +141,8 @@ def build_prompt(template, label, have, missing, cc, body_text):
                "finds the end marker and appends a record), not as raw index juggling.\n")
     return (template.replace("{LABEL}", label).replace("{CALLEE_NOTE}", cnote).replace("{CALLEE_READ}", cread)
             .replace("{CC}", cc).replace("{PPU_NOTE}", ppu).replace("{GAME}", config.DISPLAY_NAME)
-            .replace("{ASM_FILE}", config.ASM_FILE).replace("{RAM_HEADER}", config.RAM_HEADER))
+            .replace("{ASM_FILE}", config.ASM_FILE).replace("{RAM_HEADER}", config.RAM_HEADER)
+            .replace("{UNITS_HEADER}", config.UNITS_HEADER))
 
 
 def run_agent(args, wd, prompt, continue_session, repair=False, purpose="lift", meta=None):

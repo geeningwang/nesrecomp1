@@ -27,7 +27,7 @@ The vectors come from the game running; the fact sheet lists which registers and
    - a carry result is a `bool`;
    - a routine with no inputs and no outputs is `void f(void)`.
 4. Scratch RAM (`$0000-$0015`) is **not state**. Use locals. Only inputs/outputs listed in the fact sheet cross the boundary.
-5. Everything else the routine reads or writes lives in the global `g` (`GameState`, `include/pacman_ram.h`) and is accessed
+5. Everything else the routine reads or writes lives in the global `g` (`GameState`, `include/{RAM_HEADER}`) and is accessed
    through named fields: `g.player[0].lives`, `g.mover[slot].state`. No `g.raw[...]` in the final code. If a needed byte has no
    field, add a local accessor with a `NEEDS-NAME` comment (see the header) and explain why you chose the name.
 6. Calling other routines: call the lifted C function. Prototypes of lifted routines are in `lifted/<name>.h`. A routine that is
@@ -120,7 +120,7 @@ means nothing to do. It calls lifted routines (`sub_DDE9...`, `sub_E21C...`, the
 **Tail units** are pieces of the main flow that never return with RTS: the reset code, the loop heads
 (`loc_C168`, `loc_C1DE`, `loc_C98A`, `loc_C9DD`), the state handlers (`ofs_000_*`, `ofs_003_*`) and `loc_CC94`. They end
 by jumping to another tail unit. Your function is `uint16_t name(void)` and returns the address of the unit the
-original jumps to, using the enum constants of `pacman_units.h` (`UNIT_loc_C1DE` ...). A computed jump (`JMP (ram_indirect_jmp)`
+original jumps to, using the enum constants of `{UNITS_HEADER}` (`UNIT_loc_C1DE` ...). A computed jump (`JMP (ram_indirect_jmp)`
 through a table such as `tbl_C1F5` / `tbl_CA0D`) becomes a `switch` on the index that returns the constant of the table entry;
 check the table bytes against the labels in the assembly. The adapter stores the returned address:
 
@@ -135,14 +135,14 @@ Do not call other tail units directly.
 
 ## 8. Files
 
-- `lifted/<name>.c` and `lifted/<name>.h` (prototype and any enums you add). Include `pacman_ram.h`.
+- `lifted/<name>.c` and `lifted/<name>.h` (prototype and any enums you add). Include `{RAM_HEADER}`.
 - Compiles with `clang -std=c11 -Wall -Wextra -Werror`.
 - A short `lifted/<name>.notes.md`: signature rationale, name evidence, `NEEDS-NAME` list, anything unverified, anything in
   the asm you did not understand.
 
 ## 9. Things not to do
 
-- Do not change `include/pacman_ram.h`, `harness/`, `nesrecomp/`, `vectors/`, `facts/`.
+- Do not change `include/{RAM_HEADER}`, `harness/`, `nesrecomp/`, `vectors/`, `facts/`.
 - Do not copy the assembly into C as a sequence of register operations. The result must read like normal C.
 - Do not hide behaviour in macros that emulate flags.
 - Do not "fix" suspected bugs in the game. Reproduce them.

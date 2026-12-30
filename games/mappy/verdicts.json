@@ -1,0 +1,4 @@
+{
+ "_about": "Triage verdicts of Mappy (see nesrecomp/check/triage.py and games/pacman/verdicts.json for the format).",
+ "verdicts": []
+}

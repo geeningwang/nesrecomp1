@@ -39,7 +39,7 @@ def main():
     args = ap.parse_args()
     asm = Asm()
     funcs = json.load(open(os.path.join(config.VECTORS, "vectors.json")))["functions"]
-    prg = open(config.ROM, "rb").read()[16:16 + 0x4000]
+    prg = config.cpu_rom()
     data = open(args.vectors, "rb").read()
     fid, kind, rin, ram, exp, events, exit_pc = load_record(data, args.index)
     f = funcs[fid]

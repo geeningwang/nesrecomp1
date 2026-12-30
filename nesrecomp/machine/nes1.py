@@ -46,7 +46,9 @@ class Nes1Calls:
         code = unit.code if unit is not None else ()
         entries = unit.entries if unit is not None else ()
         nmi_pc = unit.nmi_pc if unit is not None else 0
-        self.w.write(b"G" + struct.pack("<HHHI", nmi_pc, config.NMI_WAIT_ADDR, RET_ADDR, MAX_STEPS) + bytes(allowed)
+        # bit 15 of the wait address: the wait loop spins while the variable is 0 (BEQ: the NMI sets it), else while nonzero
+        wait = config.NMI_WAIT_ADDR | (0x8000 if config.NMI_WAIT_BRANCH == "BEQ" else 0)
+        self.w.write(b"G" + struct.pack("<HHHI", nmi_pc, wait, RET_ADDR, MAX_STEPS) + bytes(allowed)
                      + self._bitmap(code) + self._bitmap(entries))
         self.global_sent = True
 

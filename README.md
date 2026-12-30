@@ -8,7 +8,8 @@ Goal: every game of the collection (26 games, mappers 0, 1, 2, 3, 4, 5, 7 and 91
 later), on one shared runtime, identical to FCEUX at frame and scanline level. Today the only game is **Pac-Man (J, V1.1)**; the gaps and the proposed order of work are in
 [docs/roadmap.md](docs/roadmap.md). The code is organised so that another game from the
 [disassembly collection](https://github.com/geeningwang/NES-Games-Disassembly) (cloned next to this repository) is a new folder under
-`games/`, but only Pac-Man has been run end to end; the places where Pac-Man is still built in are listed in
+`games/` (select it with `NESRECOMP_GAME=<game>`). Only Pac-Man has been run end to end; Mappy, the second profile, runs
+`prepare` and `tests`. What is still built in is listed in
 [docs/overview.md](docs/overview.md#8-limits-and-what-is-still-pac-man-specific).
 
 ```
@@ -23,6 +24,7 @@ nesrecomp/          the toolchain (python package, stdlib only, plus C test harn
   include/            headers shared by the lifted C and the runtime
   package.py          assemble the output folder
 games/pacman/       game profile: routine list, value ranges, triage verdicts, RAM layout (pacman_ram.h), reference frame hashes
+games/mappy/        second profile (prepare and tests only; see roadmap L5)
 tests/              smoke tests
 docs/overview.md    how the whole process works, how to run it, limits
 docs/roadmap.md     goals carried over from the original plan, gaps, proposed roadmap, open decisions

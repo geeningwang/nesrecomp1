@@ -146,7 +146,7 @@ def main():
     asm = Asm()
     meta = json.load(open(os.path.join(config.VECTORS, "vectors.json")))
     funcs = meta["functions"]
-    prg = open(config.ROM, "rb").read()[16:16 + 0x4000]
+    prg = config.cpu_rom()
     data = open(os.path.join(config.VECTORS, "vectors.bin"), "rb").read()
     assert data[:4] == b"VEC2"
     n = struct.unpack("<I", data[4:8])[0]

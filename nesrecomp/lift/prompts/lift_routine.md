@@ -7,7 +7,7 @@ READ FIRST, in this order:
 2. facts/{LABEL}.md - your fact sheet: annotated source, operands with named fields, observed inputs/outputs, untested paths.
 3. include/{RAM_HEADER} - the shared named RAM layout `g` and the `Regs` type for adapters. Do NOT edit it.
    include/nes_io.h - the only way to touch PPU/APU/controllers (`nes_io_read`/`nes_io_write`); STYLE.md section 7b has the rules. Do NOT edit it.
-   include/nes_platform.h (waiting for the NMI) and include/pacman_units.h (addresses of the units that end by jumping): STYLE.md section 7c. Do NOT edit them.
+   include/nes_platform.h (waiting for the NMI) and include/{UNITS_HEADER} (addresses of the units that end by jumping): STYLE.md section 7c. Do NOT edit them.
 {CALLEE_READ}Optional background: reference/guide.md (a reader's guide to the original source; sections named in the fact sheet). The original assembly is reference/{ASM_FILE}. Verify any claim from the guide against the assembly; the guide may contain mistakes.
 
 DELIVERABLES (in lifted/, named after the label):

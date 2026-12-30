@@ -180,7 +180,7 @@ def sheet(asm, label, vec):
                     break
         table_txt = "; ".join("`%s`: %s" % (t, ", ".join("`UNIT_%s`" % w for w in asm.words[t])) for t in sorted(tables))
         out += ["**Kind: tail unit** (STYLE.md section 7c). It never returns with RTS: it ends by jumping to another unit and "
-                "your function returns that unit's address (`UNIT_<label>` constants from `pacman_units.h`). Static exits "
+                "your function returns that unit's address (`UNIT_<label>` constants from `%s`)" % config.UNITS_HEADER + ". Static exits "
                 "found by the analysis: " + (", ".join("`%s`" % n for n in names) or "none") + "." +
                 ((" It also ends with a computed jump `JMP (ram_indirect_jmp)` at " +
                   ", ".join("`$%04X`" % a for a in sorted(ind_sites)) + ". The table(s) and the constants of their entries, in "
@@ -272,7 +272,7 @@ def sheet(asm, label, vec):
 
     # source
     if label in POINTER_ROM:
-        prg = open(config.ROM, "rb").read()[16:16 + 0x4000]
+        prg = config.cpu_rom()
         out += ["## ROM data reachable through RAM pointers (exact bytes)", "",
                 "This routine reads bytes through pointers held in RAM, `(ram_xxxx),Y`. The pointers can point anywhere in the "
                 "ranges below (sound parameter tables and the sound streams). Embed them as `static const` arrays with exactly "
@@ -280,7 +280,7 @@ def sheet(asm, label, vec):
         for lo, hi in POINTER_ROM[label]:
             out += ["ROM `$%04X-$%04X`" % (lo, hi), "```"]
             for a0 in range(lo, hi + 1, 16):
-                out.append("%04X: %s" % (a0, " ".join("%02X" % prg[x - 0xC000] for x in range(a0, min(a0 + 16, hi + 1)))))
+                out.append("%04X: %s" % (a0, " ".join("%02X" % prg[x - 0x8000] for x in range(a0, min(a0 + 16, hi + 1)))))
             out += ["```", ""]
 
     # source

@@ -1,8 +1,8 @@
 # nesrecomp1: goals, gaps and roadmap
 
-Status (2026-12-29): **decisions D1-D12 taken. L3a (`nes1` the only 6502 emulator), L1 (simpler pipeline with triage) and
-L2 (shared runtime in `nes1`) done on Pac-Man; L3b closed for now with NMI-level identity (D13). Next: L4 (a
-game-independent toolchain); L5-L7 not started.**
+Status (2026-12-29): **decisions D1-D13 taken. L3a (`nes1` the only 6502 emulator), L1 (simpler pipeline with triage),
+L2 (shared runtime in `nes1`) and L4 (a game-independent toolchain, second profile Mappy) done; L3b closed for now with
+NMI-level identity (D13). Next: L5 (the other NROM games, starting with Mappy's three open structures); L6-L7 not started.**
 
 This document carries the goals of the original plan (`doc/plan.md`, git tag `pre-restructure`, read with
 `git show pre-restructure:doc/plan.md`) over to the current project, which produces **readable C written by an LLM and
@@ -277,10 +277,33 @@ game profile: ROM layout, assembly conventions of the disassembly, the scratch z
 (`pacman_units.h`, `pacman_run`, ...).
 Gate: the Pac-Man run gives byte-identical vectors and units with the generalised code; a dry run with a second profile works.
 
+**State (2026-12-29): done.**
+- Moved into the profile or derived from the slug: the generated names (`<slug>_units.h`, `<slug>_run`, `<slug>_main.c`,
+  `game_config.h` with `GAME_SCRATCH_TOP` and `GAME_RUN`), the polarity of the NMI wait loop (`NMI_WAIT_BRANCH`, BNE or
+  BEQ; `nes1-run` call mode takes it as bit 15 of the wait address), an optional IRQ label, and the CPU view of the ROM
+  (`config.cpu_rom()`, a 16 KB PRG mirrored to 32 KB).
+- The reader's guide is optional: without one the lift prompt says so.
+- `nes1-run record` no longer keeps a call open when the stack is unwound past its frame without its own return (a
+  routine that pops its return address); such calls are counted, not recorded.
+- Gate result: Pac-Man `tests` gives 86 of 86 files byte-identical before and after. A second profile, `games/mappy/`,
+  runs `prepare` and `tests` to the end: 162 routines, 2,819 real calls recorded from the whole 74,500-frame movie,
+  2,795 replayed exactly.
+
 ### L5 The other NROM games (D5)
 
 Mappy (two movies), then Battle City, Excitebike, Ice Climber, Tennis, Yie Ar Kung-Fu, Son Son (32 KB PRG), Nuts & Milk
 (rebuild-hash exception). For each: profile, RAM layout header, recording, lift, verify, trace, the L3 gate.
+
+Mappy needs three things the toolchain does not model yet (found in the L4 gate; they cause the 24 calls that do not replay):
+1. **Game data in the stack page.** Mappy keeps buffers at `$0170-$01FF` (`ram_nmt_attr_buffer`, `ram_0170`). The call
+   mode puts its return address at `$01F0`, and the harness and the comparisons treat page `$01xx` as dead. Needs: the
+   replay stack placed where the game's stack is, and the live part of page 1 compared.
+2. **Several stacks (tasks).** `sub_C128`, `sub_C141` and `sub_C146` switch between task stacks with `TXS` (cooperative
+   multitasking; the reset sets the stack to `$015F`). A C function cannot return into another task; the lifted program
+   needs a task model (for example one C function per task, resumed at its switch points).
+3. **A jump table after the `JSR`.** `sub_F49F_jump_to_pointers_after_jsr` pops its return address, reads a pointer table
+   that follows the `JSR` in the caller, and jumps; the handler returns to the caller's caller. Needs: the caller's table
+   recognised in the unit model and lifted as a `switch` in the caller.
 
 ### L6 Platforms
 

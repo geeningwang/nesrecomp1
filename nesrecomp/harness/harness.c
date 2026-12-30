@@ -18,7 +18,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "pacman_ram.h"
+#include "game_config.h"   /* the game's RAM header, GAME_SCRATCH_TOP */
 #include "nes_io.h"
 #include "nes_platform.h"
 
@@ -181,7 +181,7 @@ int main(int argc, char **argv) {
         }
         for (int a = 0; a < 0x800; a++) {
             if (a >= 0x100 && a < 0x200) continue;                         /* stack page is dead */
-            if (a < 0x16 && !((rec->scratch_live >> a) & 1)) continue;     /* scratch nobody read afterwards */
+            if (a < GAME_SCRATCH_TOP && !((rec->scratch_live >> a) & 1)) continue;     /* scratch nobody read afterwards */
             if (g.raw[a] != rec->ram_out[a]) {
                 if (len < 380)
                     len += snprintf(msg + len, sizeof msg - len, " [%04X] want %02X got %02X;", a, rec->ram_out[a], g.raw[a]);

@@ -279,7 +279,7 @@ def main():
     if not rows:
         sys.exit("no routines to triage in %s" % args.verification)
     funcs = json.load(open(os.path.join(config.VECTORS, "vectors.json")))["functions"]
-    prg = open(config.ROM, "rb").read()[16:16 + 0x4000]
+    prg = config.cpu_rom()
     tri, props = triage(rows, read_vectors(args.vectors), funcs, prg, Asm(), config.VERDICTS)
     if args.draft and props:
         props = draft_reasons(props, args)

@@ -69,16 +69,17 @@ class Asm:
         self.all_entries = self.entries | self.handlers | self.vectors | self.extra_entries
         # jump tables whose handlers are separate units (the handler returns to a loop head, not to its dispatcher)
         self.split_tables = set(config.SPLIT_TABLES)
-        # `LDA ram_nmi_wait / BNE back` spin loops: the NMI arrives here, so they are where NMI-time code runs
+        # `LDA ram_nmi_wait / BNE back` spin loops (BEQ for games whose NMI sets the variable, config.NMI_WAIT_BRANCH): the
+        # NMI arrives here, so they are where NMI-time code runs
         self.spins = {a for a, d in self.ins.items() if d["op"] == "LDA" and d["arg"] == config.NMI_WAIT_RAM
-                      and self.ins.get(a + d["size"], {}).get("op") == "BNE"
+                      and self.ins.get(a + d["size"], {}).get("op") == config.NMI_WAIT_BRANCH
                       and self.tgt(a + d["size"]) == a}
         self.nmi_entry = self.labels[config.NMI_LABEL]
         # units entered by a jump (or an interrupt) instead of JSR: they end by jumping to another entry
         self.tail_units = (self.vectors | self.loop_heads | self.shared_tails
                            | {self.labels[w] for t in self.split_tables
                               for w in self.words.get(t, []) if w in self.labels}) \
-            - self.entries - {self.labels[config.IRQ_LABEL]}
+            - self.entries - ({self.labels[config.IRQ_LABEL]} if config.IRQ_LABEL else set())
 
     def tgt(self, a):
         d = self.ins[a]

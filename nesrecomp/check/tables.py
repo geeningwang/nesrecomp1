@@ -34,7 +34,7 @@ def table_bytes(body):
 
 
 def main():
-    prg = open(config.ROM, "rb").read()[16:16 + 0x4000]
+    prg = config.cpu_rom()
     files = sys.argv[1:] or sorted(glob.glob(os.path.join(config.SRC, "*.c")))
     ok = bad = 0
     for path in files:

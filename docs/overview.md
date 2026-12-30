@@ -98,7 +98,7 @@ flowchart TD
     F --> R{"round < 3?"}
     F2 --> R
     F3 --> R
-    R -->|yes| S["Next round: repair model (gemini-4-neon) with the<br/>repair prompt; a new session when the model changes,<br/>else the same session (--resume latest / --continue) (lift/prompts/repair_routine.md);<br/>the agent reads failure.txt"]
+    R -->|yes| S["Next round: repair model (gemini-4-carbon) with the<br/>repair prompt; a new session when the model changes,<br/>else the same session (--resume latest / --continue) (lift/prompts/repair_routine.md);<br/>the agent reads failure.txt"]
     S --> C
     R -->|no| X["still failing after 3 rounds:<br/>a new routine keeps its last attempt;<br/>a repair of existing C is undone<br/>(the C from before is put back);<br/>the triage decides"]
 ```
@@ -180,7 +180,7 @@ constant table in the lifted C is a slice of the ROM) is run by hand.
 | Install | `npm install -g @google/gemini-cli` (Node.js 20 or later; tested with 0.74.1) | `copilot` |
 | Authentication | environment variable `GEMINI_API_KEY`, or `~/.gemini/.env` (mode 600); never in the repository, a prompt or a log; delete it from a shared host afterwards | `copilot login --device-code`; on a host without a keychain set `{"storeTokenPlaintext": true}` in `~/.copilot/settings.json` first, delete `~/.copilot/config.json` and `settings.json` afterwards |
 | Command | `gemini -p PROMPT --model M --approval-mode yolo --policy FILE --skip-trust --output-format json` | `copilot -p PROMPT --no-ask-user --model M --reasoning-effort E --context C ...` |
-| Model | first attempt: `gemini-helium` (`config.GEMINI_MODEL`, env `GEMINI_MODEL`, `--model`); repair rounds and triage repairs: `gemini-4-neon` (`config.GEMINI_REPAIR_MODEL`, env `GEMINI_REPAIR_MODEL`, `--repair-model`) | `config.COPILOT_MODEL` (`gemini-4-hydrogen`) for all rounds unless `--repair-model`; `--effort`, `--context` |
+| Model | first attempt: `gemini-helium` (`config.GEMINI_MODEL`, env `GEMINI_MODEL`, `--model`); repair rounds and triage repairs: `gemini-4-carbon` (`config.GEMINI_REPAIR_MODEL`, env `GEMINI_REPAIR_MODEL`, `--repair-model`) | `config.COPILOT_MODEL` (`gemini-4-hydrogen`) for all rounds unless `--repair-model`; `--effort`, `--context` |
 | Limits | a Policy Engine file outside the work folder: shell commands denied unless they start with an allowed program (`gcc`, `cc`, `clang`, `python3`; more for the front end); `rm`, `git`, network tools, `ssh`, `sudo`, web fetch and search, memory denied; a workspace settings file selects API-key login and switches off telemetry and checkpointing | `--allow-tool=write,shell(gcc:*),...`, `--deny-tool=shell(rm),shell(git),...`, built-in MCP servers off |
 | Repair rounds | the repair model; the session is continued (`--resume latest`) only while the model stays the same, so the first repair round (Helium -> Neon) starts a new session and round 3 continues it | the same rule (`--continue`) |
 | Token use | from the JSON output, kept in each round's transcript | the CLI's usage summary |
@@ -208,7 +208,8 @@ After each lift round a second line of `kind` `outcome` records what that round'
 (calls, failures, passing rounds, seconds and tokens per purpose and model). The key is never written; any text containing it
 is redacted. The log contains the game's code (prompts, answers) and stays in the work folder, out of git.
 
-**Why Helium first and Neon for repairs.** On 2026-12-26 the three hardest Pac-Man routines of the previous run
+**Why Helium first; the repair model.** Repairs use `gemini-4-carbon` since 2026-12-29 (the owner's choice; Carbon was
+not part of the comparison below, which chose Neon at the time). On 2026-12-26 the three hardest Pac-Man routines of the previous run
 (`sub_DA5C`, `ofs_003_CCE6_0C`, `sub_EA20`) were lifted again from scratch by three models, 3 rounds each, same inputs:
 
 | Model | Passed | Notes | Estimated cost* |
@@ -290,13 +291,15 @@ game's reviewed verdicts are in `games/<game>/verdicts.json` (committed: they co
   no time (Pac-Man: 51 such screens, 42 frames over the movie), so the game is identical to the original NMI by NMI but runs
   up to a frame ahead after each such screen; replays of FCEUX movies use pads per NMI. Frame identity is roadmap L3b.
 - Sound is the `nes1` APU's (FCEUX-identical); it has not been compared sample by sample with the original's run. Names in the C are the agents' choices; nobody has reviewed them.
-- Built into the code instead of the profile today:
-  - ROM layout: mapper 0 with 16 KB PRG at `$C000` and 8 KB CHR (`vectors/`, `check/`; `nes1` itself has the mappers);
-  - assembly conventions of this disassembly (`tbl_`, `_off`, `bra_` labels, `JMP (ram_indirect_jmp)` dispatch,
-    `machine/asm_model.py`) and the scratch zero-page range `$00-$15`;
-  - generated names (`pacman_units.h`, `pacman_run`, `pacman_main.c`, `pacman_ram.h`) in `lift/`, `harness/`, `package.py`,
-    the prompts and `package.py` (`game_entry.c` calls `pacman_run`);
-  - `prepare/build_rom.py` knows the layout of every game of the disassembly collection; the rest of the chain has only run for Pac-Man.
+- Since L4 the generated names (`<slug>_units.h`, `<slug>_run`, `<slug>_main.c`, `game_config.h`), the scratch zero-page
+  range, the polarity of the NMI wait loop (BNE or BEQ) and the IRQ label come from the game profile; the reader's guide is
+  optional. Still built into the code:
+  - ROM layout: mapper 0 with 16 KB PRG mirrored at `$8000`/`$C000` and 8 KB CHR (`config.cpu_rom()`; `nes1` itself has the mappers);
+  - assembly conventions of this disassembly collection (`tbl_`, `_off`, `bra_` labels, `JMP (ram_indirect_jmp)` dispatch,
+    `machine/asm_model.py`);
+  - the program model: one stack, page `$01xx` holds only the stack, every routine returns to its caller (Mappy breaks all
+    three, see roadmap L5).
 - The goals of the original plan, what is missing and the order of work: [roadmap.md](roadmap.md).
-- A second game needs: a profile (`games/<game>/profile.py`: routine list, value ranges, RAM layout header), a mapper-aware NES
-  model for the recorder, and generalising the items above.
+- A second game needs a profile (`games/<game>/profile.py`: routine list, vectors, NMI wait variable and branch, value ranges,
+  RAM layout header). `games/mappy/` is the second profile: `prepare` and `tests` run to the end (2,795 of 2,819 real calls
+  replay exactly); lifting it needs the three structures listed in roadmap L5.
