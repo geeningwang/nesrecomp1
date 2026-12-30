@@ -123,11 +123,30 @@ class LlmTest(unittest.TestCase):
         a = llm.finish_arguments(ap.parse_args(["--llm", "gemini"]))
         self.assertEqual(a.model, os.environ.get("GEMINI_MODEL", config.GEMINI_MODEL))
         self.assertIn("--llm", llm.forward(a))
-        self.assertEqual(a.repair_model, os.environ.get("GEMINI_REPAIR_MODEL", config.GEMINI_REPAIR_MODEL))
+        if not os.environ.get("GEMINI_REPAIR_MODELS") and not os.environ.get("GEMINI_REPAIR_MODEL"):
+            self.assertEqual(a.repair_model, ",".join(config.GEMINI_REPAIR_MODELS))
         self.assertIn("--repair-model", llm.forward(a))
         b = llm.finish_arguments(ap.parse_args(["--llm", "copilot"]))
         self.assertEqual(b.model, os.environ.get("COPILOT_MODEL", config.COPILOT_MODEL))
         self.assertEqual(b.repair_model, os.environ.get("COPILOT_REPAIR_MODEL", b.model))
+
+    def test_repair_cascade_and_thinking_level(self):
+        import argparse, json, tempfile
+        from nesrecomp import llm
+        a = argparse.Namespace(llm="gemini", cli="gemini", model="m-first", repair_model="m-two, m-three:high",
+                               effort="", context="", dry_run=True)
+        self.assertEqual([llm.model_for(a, r) for r in range(5)], ["m-first", "m-two", "m-three:high", "m-three:high",
+                                                                  "m-three:high"])
+        self.assertEqual(llm.split_level("m-three:high"), ("m-three", "high"))
+        self.assertEqual(llm.split_level("m-two"), ("m-two", None))
+        with tempfile.TemporaryDirectory() as d:
+            wd = os.path.join(d, "w")
+            os.makedirs(wd)
+            llm.run_agent(a, wd, "p", repair=True, model="m-three:high", log_fn=lambda *x: None)
+            st = json.load(open(os.path.join(wd, ".gemini", "settings.json")))
+            ov = st["modelConfigs"]["customOverrides"][0]
+            self.assertEqual(ov["match"]["model"], "m-three")
+            self.assertEqual(ov["modelConfig"]["generateContentConfig"]["thinkingConfig"]["thinkingLevel"], "HIGH")
 
     def test_model_change_starts_new_session(self):
         import argparse, tempfile

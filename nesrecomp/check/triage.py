@@ -9,8 +9,9 @@ state the game never has. This module looks at every failing call listed by chec
                  (the verdict says why the game never has that value)
   unobserved     a generated call with at least one input value that never occurs in the real calls (of this routine,
                  or of any routine if the recording never calls it), but no reviewed verdict yet: needs a reason
-  probably-real  a generated call whose input values all occur in real calls: probably a real difference; the lift
-                 stage sends the routine to a repair round (lift.py --repair-from)
+  probably-real  a generated call whose input values all occur in real calls, or are listed by a reviewed verdict
+                 with "possible": true (values the recording never reached but the game can): probably a real
+                 difference; the lift stage sends the routine to a repair round (lift.py --repair-from)
 
 The inputs of a call are the RAM bytes the original code reads before writing them (found by replaying the call on the
 Python 6502) and the registers the routine reads. Unobserved inputs become proposals in <RESULTS>/verdicts_proposed.json,
@@ -157,13 +158,18 @@ def triage(rows, records, funcs, prg, asm, verdicts):
             unobserved, impossible_by = [], []
             for k, where, val in [("ram", a, rec["ram_in"][a]) for a in ram] + [("reg", j, rec["regs"][j]) for j in regs]:
                 seen, basis = obs.values(rec["fid"], k, where)
+                possible = False
                 for v in vmap.get(label, []):
                     applies = all((rec["ram_in"][w] if wk == "ram" else rec["regs"][w]) in wv
                                   for wk, w, wv in v.get("when_parsed", []))
-                    if applies and v["kind"] == k and v["where"] == where and val not in v["allowed"]:
+                    if not (applies and v["kind"] == k and v["where"] == where):
+                        continue
+                    if v.get("possible"):
+                        possible = possible or val in v["allowed"]
+                    elif val not in v["allowed"]:
                         impossible_by.append(dict(input=field_name(k, where), value="$%02X" % val,
                                                   allowed=v["values"], reason=v.get("reason", "")))
-                if seen is not None and val not in seen:
+                if seen is not None and val not in seen and not possible:
                     unobserved.append(dict(input=field_name(k, where), value="$%02X" % val, observed=fmt_values(seen),
                                            basis=basis))
             c.update(inputs_found_by=how, unobserved=unobserved)

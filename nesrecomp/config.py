@@ -127,8 +127,9 @@ VERDICTS = load_verdicts()
 LOCAL_DOMAIN = {k: dict(v) for k, v in globals().get("LOCAL_DOMAIN", {}).items()}
 REG_DOMAIN = {}
 for _v in VERDICTS:
-    if _v["when_parsed"]:
-        continue           # a conditional verdict only judges failing calls; the generator's domains are unconditional
+    if _v["when_parsed"] or _v.get("possible"):
+        continue           # a conditional verdict only judges failing calls; the generator's domains are unconditional;
+                           # a "possible" verdict lists reachable values, not a domain
     if _v["kind"] == "ram":
         _d = LOCAL_DOMAIN.setdefault(_v["routine"], {})
         _old = _d.get(_v["where"])
@@ -196,10 +197,16 @@ def include_file(name):
 # --- the LLM agent (nesrecomp/llm.py) ----------------------------------------------------------------------------------
 LLM_BACKEND = "gemini"                # gemini (Gemini CLI, GEMINI_API_KEY) or copilot (GitHub Copilot CLI); env NESRECOMP_LLM
 GEMINI_MODEL = "gemini-helium"        # env GEMINI_MODEL: first attempt of every routine (fast, cheap)
-GEMINI_REPAIR_MODEL = "gemini-4-carbon"   # env GEMINI_REPAIR_MODEL: repair rounds and triage repairs (stronger)
+GEMINI_REPAIR_MODELS = ("gemini-4-neon", "gemini-4-carbon")
+# env GEMINI_REPAIR_MODELS (comma separated): the models of the repair rounds in order, a cascade: round 2 of a routine
+# uses the first, round 3 the second, later rounds the last; a triage repair starts with the first. "model:level" asks
+# for a thinking level (low, medium, high), but the Gemini CLI 0.74 ignores it in headless runs (tested 2026-12-30:
+# model-config overrides in the workspace or system settings had no effect, not even temperature 99), so the default
+# cascade uses Carbon at its own level (medium); the Copilot backend passes it as --reasoning-effort.
 # Helium first: chosen by a comparison on 2026-12-26 (three hard Pac-Man routines, 3 rounds each: Neon passed 2 of 3,
-# Helium 1, the fastest and cheapest, Hydrogen 0; see docs/overview.md, section 5). Repairs: Carbon since 2026-12-29 (the
-# owner's choice; it was not in that comparison), Neon before
+# Helium 1, the fastest and cheapest, Hydrogen 0; see docs/overview.md, section 5). Repairs: the cascade Neon, then
+# Carbon since 2026-12-30 (the owner's choice; he asked for Carbon with high thinking, which the CLI cannot set yet);
+# Carbon alone on 2026-12-29, Neon before
 COPILOT_MODEL = "gemini-4-hydrogen"
 COPILOT_EFFORT = "medium"
 COPILOT_CONTEXT = "long_context"      # the 1M window

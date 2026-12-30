@@ -14,8 +14,11 @@ servers. For the Gemini CLI (tested with 0.74) the limits are a Policy Engine fi
 the work directory (so the agent cannot edit it): shell commands are denied unless they start with a listed program, and
 --approval-mode yolo lets the allowed tools run without a human. A workspace settings file (<work dir>/.gemini/settings.json,
 loaded with --skip-trust) selects API-key authentication and switches off telemetry and checkpointing. Repair rounds
-use the repair model (--repair-model); they continue the session of the work directory (--resume latest for Gemini,
---continue for Copilot) only while the model stays the same, so a change of model starts a new session.
+use the repair models (--repair-model, a comma-separated cascade: round 2 the first, round 3 the second, ...); a model
+may carry a thinking level ("gemini-4-carbon:high"): Copilot gets it as --reasoning-effort; for the Gemini CLI it is written
+as a model-config override into the workspace settings, which the CLI 0.74 ignores in headless runs (see config.py).
+Rounds continue the session of the work directory (--resume latest for Gemini, --continue for Copilot) only while the
+model stays the same, so a change of model starts a new session.
 """
 import glob
 import json
@@ -52,8 +55,29 @@ def model_default(backend):
 
 def repair_model_default(backend, model):
     if backend == "gemini":
-        return os.environ.get("GEMINI_REPAIR_MODEL", config.GEMINI_REPAIR_MODEL)
+        return os.environ.get("GEMINI_REPAIR_MODELS") or os.environ.get("GEMINI_REPAIR_MODEL") \
+            or ",".join(config.GEMINI_REPAIR_MODELS)
     return os.environ.get("COPILOT_REPAIR_MODEL", model)
+
+
+def model_for(args, repair_round):
+    """The model of a call: repair_round 0 is the first attempt (args.model), 1 the first repair, 2 the second, ...
+    (the cascade in args.repair_model; rounds past its end use its last model)."""
+    if repair_round <= 0:
+        return args.model
+    chain = [m.strip() for m in (args.repair_model or "").split(",") if m.strip()] or [args.model]
+    return chain[min(repair_round, len(chain)) - 1]
+
+
+THINKING_LEVELS = ("low", "medium", "high")
+
+
+def split_level(model):
+    """("gemini-4-carbon", "high") for "gemini-4-carbon:high"; (model, None) without a level."""
+    name, sep, level = model.partition(":")
+    if sep and level.lower() in THINKING_LEVELS:
+        return name, level.lower()
+    return model, None
 
 
 def add_arguments(ap):
@@ -64,8 +88,8 @@ def add_arguments(ap):
     ap.add_argument("--model", default=None, help="model (default: %s for gemini, %s for copilot)"
                     % (config.GEMINI_MODEL, config.COPILOT_MODEL))
     ap.add_argument("--repair-model", default=None,
-                    help="model of the repair rounds (default: %s for gemini, the same model for copilot)"
-                    % config.GEMINI_REPAIR_MODEL)
+                    help="models of the repair rounds in order, comma separated, model[:low|medium|high] "
+                         "(default: %s for gemini, the same model for copilot)" % ",".join(config.GEMINI_REPAIR_MODELS))
     ap.add_argument("--effort", default=os.environ.get("COPILOT_EFFORT", config.COPILOT_EFFORT),
                     help="copilot only: reasoning effort (default: %s)" % config.COPILOT_EFFORT)
     ap.add_argument("--context", default=os.environ.get("COPILOT_CONTEXT", config.COPILOT_CONTEXT),
@@ -109,8 +133,10 @@ def problem(args):
     return None
 
 
-def gemini_settings(wd, shell):
-    """Workspace settings and the policy file of the Gemini CLI for one work directory; returns the policy path."""
+def gemini_settings(wd, shell, thinking=None):
+    """Workspace settings and the policy file of the Gemini CLI for one work directory; returns the policy path.
+    thinking: (model, level) written as a model-config override (modelConfigs.customOverrides) that sets the thinking
+    level of that model's requests."""
     settings = {
         "security": {"auth": {"selectedType": "gemini-api-key"}},
         "tools": {"exclude": list(GEMINI_DENY_TOOLS)},
@@ -119,6 +145,10 @@ def gemini_settings(wd, shell):
         "telemetry": {"enabled": False},
         "general": {"checkpointing": {"enabled": False}, "disableAutoUpdate": True},
     }
+    if thinking:
+        m, lv = thinking
+        settings["modelConfigs"] = {"customOverrides": [
+            {"match": {"model": m}, "modelConfig": {"generateContentConfig": {"thinkingConfig": {"thinkingLevel": lv.upper()}}}}]}
     os.makedirs(os.path.join(wd, ".gemini"), exist_ok=True)
     with open(os.path.join(wd, ".gemini", "settings.json"), "w") as fh:
         json.dump(settings, fh, indent=1)
@@ -213,7 +243,7 @@ def log_call(record):
 
 
 def run_agent(args, wd, prompt, continue_session=False, shell=DEFAULT_SHELL, log_fn=print, repair=False, purpose="",
-              meta=None):
+              meta=None, model=None):
     """Run the agent once in `wd` with `prompt`; return (exit code, its answer as text).
 
     continue_session: continue the previous session of this directory (Gemini --resume latest, Copilot --continue),
@@ -221,19 +251,22 @@ def run_agent(args, wd, prompt, continue_session=False, shell=DEFAULT_SHELL, log
     repair model) a new session starts: the other model could not use the context cache of the old session anyway,
     and its history would be billed in full; the work directory holds everything the repair needs (the current C,
     failure.txt, the fact sheet). The last model is kept in <wd>/.agent_model.
-    repair: a repair round; it uses args.repair_model.
+    repair: a repair round; without `model` it uses the first repair model.
+    model: the model of this call (llm.model_for), possibly with a thinking level ("gemini-4-carbon:high").
     purpose, meta: what the call is for (e.g. "lift", "repair", "triage-draft") and details (routine, round);
     both go into the call log config.LLM_LOG together with the prompt, the answer, the token statistics and the timing.
     """
-    model = args.repair_model if repair else args.model
+    if model is None:
+        model = model_for(args, 1 if repair else 0)
+    name, level = split_level(model)
     marker = os.path.join(wd, ".agent_model")
     last = open(marker).read().strip() if os.path.exists(marker) else None
     if continue_session and last != model:
         log_fn("%s: model changes from %s to %s, starting a new session" % (os.path.basename(wd), last, model))
         continue_session = False
     if args.llm == "gemini":
-        policy = gemini_settings(wd, shell)
-        cmd = [args.cli, "-p", prompt, "--model", model, "--approval-mode", "yolo", "--policy", policy,
+        policy = gemini_settings(wd, shell, (name, level) if level else None)
+        cmd = [args.cli, "-p", prompt, "--model", name, "--approval-mode", "yolo", "--policy", policy,
                "--skip-trust", "--output-format", "json"]
         if continue_session:
             cmd += ["--resume", "latest"]
@@ -242,7 +275,7 @@ def run_agent(args, wd, prompt, continue_session=False, shell=DEFAULT_SHELL, log
                "--allow-tool=write," + ",".join("shell(%s:*)" % t for t in shell),
                "--deny-tool=" + ",".join("shell(%s)" % t for t in DENY_SHELL),
                "--log-dir", os.path.join(wd, "logs"),
-               "--model", model, "--reasoning-effort", args.effort, "--context", args.context]
+               "--model", name, "--reasoning-effort", level or args.effort, "--context", args.context]
         if getattr(args, "max_credits", None):
             cmd += ["--max-ai-credits", str(args.max_credits)]
         if continue_session:

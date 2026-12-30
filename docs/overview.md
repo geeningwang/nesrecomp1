@@ -98,7 +98,7 @@ flowchart TD
     F --> R{"round < 3?"}
     F2 --> R
     F3 --> R
-    R -->|yes| S["Next round: repair model (gemini-4-carbon) with the<br/>repair prompt; a new session when the model changes,<br/>else the same session (--resume latest / --continue) (lift/prompts/repair_routine.md);<br/>the agent reads failure.txt"]
+    R -->|yes| S["Next round: next model of the cascade (round 2 gemini-4-neon,<br/>round 3 gemini-4-carbon) with the repair prompt; a new session when the model changes,<br/>else the same session (--resume latest / --continue) (lift/prompts/repair_routine.md);<br/>the agent reads failure.txt"]
     S --> C
     R -->|no| X["still failing after 3 rounds:<br/>a new routine keeps its last attempt;<br/>a repair of existing C is undone<br/>(the C from before is put back);<br/>the triage decides"]
 ```
@@ -128,7 +128,10 @@ phase starts and it counts the four ghosts". Reviewed verdicts narrow the value 
 merges them into `LOCAL_DOMAIN` and `REG_DOMAIN`). A verdict may carry a condition, `"when": {"$001A": "$01-$7F"}`: it then
 holds only for calls whose entry values of those inputs are in the given sets (a value that is real in one state of the
 routine and impossible in another, e.g. `$0089 = 4` is real in phase 1 of the cartoon but not while Pac-Man moves right).
-Conditional verdicts only judge failing calls; they do not narrow the generator's ranges.
+Conditional verdicts only judge failing calls; they do not narrow the generator's ranges. The opposite case, an input value
+the recording never reached but the game can have, is a verdict with `"possible": true` (its values are reachable): a
+failing call whose only unobserved inputs are covered by it counts as `probably-real`, and `lift` repairs the routine
+(example: `sub_D0EF`, the phase index past 7 on stages 21-22, whose schedule has no `$FF` end mark).
 
 **Acceptance rule of `lift`:** every routine has no real failure, and every failing generated call is `impossible`. "Kept after
 3 rounds without explanation" is not accepted. When the rule is not met, `lift` stops with `triage.md`; the person repairs the
@@ -180,9 +183,9 @@ constant table in the lifted C is a slice of the ROM) is run by hand.
 | Install | `npm install -g @google/gemini-cli` (Node.js 20 or later; tested with 0.74.1) | `copilot` |
 | Authentication | environment variable `GEMINI_API_KEY`, or `~/.gemini/.env` (mode 600); never in the repository, a prompt or a log; delete it from a shared host afterwards | `copilot login --device-code`; on a host without a keychain set `{"storeTokenPlaintext": true}` in `~/.copilot/settings.json` first, delete `~/.copilot/config.json` and `settings.json` afterwards |
 | Command | `gemini -p PROMPT --model M --approval-mode yolo --policy FILE --skip-trust --output-format json` | `copilot -p PROMPT --no-ask-user --model M --reasoning-effort E --context C ...` |
-| Model | first attempt: `gemini-helium` (`config.GEMINI_MODEL`, env `GEMINI_MODEL`, `--model`); repair rounds and triage repairs: `gemini-4-carbon` (`config.GEMINI_REPAIR_MODEL`, env `GEMINI_REPAIR_MODEL`, `--repair-model`) | `config.COPILOT_MODEL` (`gemini-4-hydrogen`) for all rounds unless `--repair-model`; `--effort`, `--context` |
+| Model | a cascade: round 1 `gemini-helium` (`config.GEMINI_MODEL`, env `GEMINI_MODEL`, `--model`); round 2 `gemini-4-neon`; round 3 `gemini-4-carbon` (`config.GEMINI_REPAIR_MODELS`, env `GEMINI_REPAIR_MODELS`, `--repair-model "gemini-4-neon,gemini-4-carbon"`; a triage repair starts at Neon). A `:low`/`:medium`/`:high` suffix asks for a thinking level; the Gemini CLI 0.74 ignores it in headless runs (tested: model-config overrides had no effect, not even temperature 99), so Carbon runs at its default (medium) | `config.COPILOT_MODEL` (`gemini-4-hydrogen`) for all rounds unless `--repair-model`; `--effort`, `--context` |
 | Limits | a Policy Engine file outside the work folder: shell commands denied unless they start with an allowed program (`gcc`, `cc`, `clang`, `python3`; more for the front end); `rm`, `git`, network tools, `ssh`, `sudo`, web fetch and search, memory denied; a workspace settings file selects API-key login and switches off telemetry and checkpointing | `--allow-tool=write,shell(gcc:*),...`, `--deny-tool=shell(rm),shell(git),...`, built-in MCP servers off |
-| Repair rounds | the repair model; the session is continued (`--resume latest`) only while the model stays the same, so the first repair round (Helium -> Neon) starts a new session and round 3 continues it | the same rule (`--continue`) |
+| Repair rounds | the next model of the cascade; the session is continued (`--resume latest`) only while the model stays the same, so with the cascade every round starts a new session (the work folder holds the current C and `failure.txt`) | the same rule (`--continue`) |
 | Token use | from the JSON output, kept in each round's transcript | the CLI's usage summary |
 
 The agent works in a private folder and can read only what the orchestrator copied there. The lift report
@@ -208,8 +211,9 @@ After each lift round a second line of `kind` `outcome` records what that round'
 (calls, failures, passing rounds, seconds and tokens per purpose and model). The key is never written; any text containing it
 is redacted. The log contains the game's code (prompts, answers) and stays in the work folder, out of git.
 
-**Why Helium first; the repair model.** Repairs use `gemini-4-carbon` since 2026-12-29 (the owner's choice; Carbon was
-not part of the comparison below, which chose Neon at the time). On 2026-12-26 the three hardest Pac-Man routines of the previous run
+**Why Helium first; the repair models.** Since 2026-12-30 the repair rounds are a cascade, Neon then Carbon (the owner's
+choice; he asked for Carbon with high thinking, which the Gemini CLI cannot set yet; from 2026-12-29 Carbon alone, before that Neon; Carbon was not part of the comparison below,
+which chose Neon at the time). On 2026-12-26 the three hardest Pac-Man routines of the previous run
 (`sub_DA5C`, `ofs_003_CCE6_0C`, `sub_EA20`) were lifted again from scratch by three models, 3 rounds each, same inputs:
 
 | Model | Passed | Notes | Estimated cost* |

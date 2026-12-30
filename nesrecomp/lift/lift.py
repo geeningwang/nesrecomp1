@@ -10,6 +10,8 @@ Runs entirely from a terminal (no VS Code). For every routine it
 A routine whose lifted C already exists and passes its vectors is kept and not lifted again (use --redo to force).
 With --repair-from <triage.json> it lifts nothing new: for every routine with calls the triage found probably real, it
 puts the current C into a work directory, writes failure.txt for the first such call and runs repair rounds.
+With --repair-why TEXT label ... it repairs the named routines for a failure found outside the harness (e.g. by the
+whole-program trace of the check stage), described by TEXT.
 Routines are processed in dependency waves (callees first); routines in a wave run in parallel. The lifted C goes
 straight to the output package (config.SRC for .c/.h, config.NOTES_DIR for .notes.md), which is also where the headers
 of already lifted callees are looked up. The run directory (--out) holds the work directories and report.json/md.
@@ -145,11 +147,11 @@ def build_prompt(template, label, have, missing, cc, body_text):
             .replace("{UNITS_HEADER}", config.UNITS_HEADER))
 
 
-def run_agent(args, wd, prompt, continue_session, repair=False, purpose="lift", meta=None):
+def run_agent(args, wd, prompt, continue_session, repair=False, purpose="lift", meta=None, model=None):
     """One call of the LLM agent in the work directory (nesrecomp/llm.py); the usage statistics stay in the answer.
-    Repair rounds use args.repair_model. Every call goes into the LLM call log (config.LLM_LOG)."""
+    `model` comes from llm.model_for (the repair cascade). Every call goes into the LLM call log (config.LLM_LOG)."""
     return llm.run_agent(args, wd, prompt, continue_session, shell=llm.DEFAULT_SHELL, log_fn=log, repair=repair,
-                         purpose=purpose, meta=meta)
+                         purpose=purpose, meta=meta, model=model)
 
 
 def compile_check(cc, wd, label):
@@ -276,9 +278,14 @@ def process(label, args, asm, deps, cc, template, repair_tpl, vectors, repair=No
             if os.path.exists(src):
                 shutil.copy(src, os.path.join(wd, "lifted", label + ext))
         _, text = run_harness(cc, label, vectors, asm) if not args.dry_run else (False, "(dry run)")
-        why = "Triage: %s\n\n" % repair["why"]
-        open(os.path.join(wd, "failure.txt"), "w").write(
-            why + failure_report("test (chosen by the triage)", text, vectors, label, vector=repair["vector"]))
+        if repair["vector"] is None:     # --repair-why: a failure outside the harness
+            open(os.path.join(wd, "failure.txt"), "w").write(
+                "Failure found outside the per-routine tests:\n\n%s\n\nHarness output (every test call of the "
+                "routine; the repaired C must keep passing them):\n%s\n" % (repair["why"], text[-6000:]))
+        else:
+            why = "Triage: %s\n\n" % repair["why"]
+            open(os.path.join(wd, "failure.txt"), "w").write(
+                why + failure_report("test (chosen by the triage)", text, vectors, label, vector=repair["vector"]))
         prompt = repair_tpl.replace("{LABEL}", label).replace("{CC}", cc).replace("{ROUND}", "1").replace(
             "{MAX_ROUNDS}", str(args.rounds))
     open(os.path.join(wd, "prompt.txt"), "w").write(prompt)
@@ -302,14 +309,15 @@ def process(label, args, asm, deps, cc, template, repair_tpl, vectors, repair=No
             p = prompt if rnd == 1 else repair_tpl.replace("{LABEL}", label).replace("{CC}", cc).replace(
                 "{ROUND}", str(rnd)).replace("{MAX_ROUNDS}", str(args.rounds))
             is_repair = rnd > 1 or repair is not None
-            log("%s: %sround %d, calling %s %s" % (label, "repair " if repair else "", rnd, args.llm,
-                                                  args.repair_model if is_repair else args.model))
+            model = llm.model_for(args, rnd if repair is not None else rnd - 1)   # the cascade: first, repair 1, 2, ...
+            log("%s: %sround %d, calling %s %s" % (label, "repair " if repair else "", rnd, args.llm, model))
             purpose = "triage-repair" if repair is not None else ("repair" if rnd > 1 else "lift")
             meta = dict(routine=label, round=rnd, max_rounds=args.rounds, callees_lifted=have, callees_missing=missing)
             if repair is not None:
                 meta.update(triage_vector=repair["vector"])
-            rc, msg = run_agent(args, wd, p, continue_session=rnd > 1, repair=is_repair, purpose=purpose, meta=meta)
-            res.setdefault("models", []).append(args.repair_model if is_repair else args.model)
+            rc, msg = run_agent(args, wd, p, continue_session=rnd > 1, repair=is_repair, purpose=purpose, meta=meta,
+                                model=model)
+            res.setdefault("models", []).append(model)
         open(os.path.join(wd, "agent_round%d.txt" % rnd), "w").write(msg)
         res["usage"] = "\n".join(msg.strip().split("\n")[-8:])   # the CLI's token/credit summary, if printed
         if args.dry_run:
@@ -381,8 +389,15 @@ def main():
     ap.add_argument("--redo", action="store_true", help="lift again routines that already pass")
     ap.add_argument("--repair-from", default=None, metavar="TRIAGE_JSON",
                     help="repair the routines with calls the triage found probably real (see check/triage.py)")
+    ap.add_argument("--repair-why", default=None, metavar="TEXT",
+                    help="repair the named routines for a failure found outside the harness (for example the whole-"
+                         "program trace of the check stage); TEXT describes it and goes into failure.txt")
     args = llm.finish_arguments(ap.parse_args())
     repairs = {}
+    if args.repair_why:
+        if not args.labels:
+            sys.exit("--repair-why needs the routine(s) to repair")
+        repairs = {lab: dict(vector=None, why=args.repair_why) for lab in args.labels}
     if args.repair_from:
         tri = json.load(open(args.repair_from))
         for lab, r in tri["routines"].items():

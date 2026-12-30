@@ -498,10 +498,10 @@
   {
    "routine": "ofs_003_CA9D_02",
    "input": "$0067",
-   "values": "0-4",
-   "reason": "Lives of player 1. Set to 1 (demo, $C9B2) or 3 ($C9C3) when a game starts; +1 once per game at 10,000 points ($E0BD, guarded by the flag $006B set just before); -1 per death ($CC83). So 0-4.",
+   "values": "$01-$04",
+   "reason": "Lives of the current player while the READY! intro (script 2) runs. Set to 1 (demo, $C9B2) or 3 ($C9C3) when a game starts; +1 once per game at 10,000 points ($E0BD, guarded by the flag $006B); -1 per death ($CC83, skipped in the demo). When the decrement reaches 0 the game goes to game over (script $0A, $CC87-$CC8F) instead of a new life; a new life (script 0 at $CC94, then the intro) follows only when the current player's lives are not 0 ($CCA6: BNE), and in a two-player game the player data are swapped first ($CCAE-) so $0067 holds the lives of the player who starts. So the intro always runs with 1-4 lives; at $CB61 it erases the HUD icon of the life about to start (tbl_CC07 indexed by (lives-1)*2), which would read before the table with 0 lives.",
    "reviewed": true,
-   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-30; not checked by a person"
   },
   {
    "routine": "sub_D20F",
@@ -593,6 +593,31 @@
    "reason": "The freeze after a ghost is eaten (script 6). The only place that sets script 6 is $D29D in sub_D20F, right after it sets the eaten ghost's state to 8 ($D294-$D296, ghost slots $00B8-$00BE). The script ends at $CC1F-$CC2B, which finds that state 8 (LDX #$FE / INX / INX / CMP $B8,X / BNE, no bound) and turns it into 6 (eyes). So while script 6 runs exactly one ghost slot holds 8: if slots 0-2 do not, slot 3 does. Every real call has one slot = 8. Without one, the 6502 loop runs on through zero page (generated calls 5051, 5221, 5257, 5291 write $06 into $00F6).",
    "reviewed": true,
    "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-28; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CC0F_06",
+   "input": "$0033",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-30; not checked by a person"
+  },
+  {
+   "routine": "ofs_003_CC3C_08",
+   "input": "$0033",
+   "values": "$00-$4C",
+   "reason": "Animation id. sub_D9AB copies animation[0-5] ($0032-$0037) to spr_anim[0-5] ($028C-$0291) and sub_DA5C draws it ($DA89): bits 7-6 pick the sprite table, the id times 4 indexes it. 00: tbl_DB59_spr_T / tbl_DC8D_spr_A, 64 ids ($00-$3F, $DB59-$DC58); 01: tbl_DC59_spr_T / tbl_DD8D_spr_A, 13 ids ($40-$4C, $DC59-$DC8C). The branches for 10 and 11 ($DA99, $DB02) are never executed (FCEUX CDL: not marked as code); an id above $4C reads past the tables. Every id the game stores is $00-$4C.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-30; not checked by a person"
+  },
+  {
+   "routine": "sub_D0EF",
+   "input": "$00D0",
+   "values": "$06-$0F",
+   "possible": true,
+   "reason": "Reachable, not impossible: stages 21 and 22 use phase schedule 4 (tbl_EB42 first column = $04 for those stages, read at $CED5), and schedule 4 lies past the four schedules of tbl_EC3A (the disassembly notes it: the bytes of tbl_EC5A, $14,$0A,$1E,$0F,$28,$14,$32,$19). It has no $FF entry, so the countdown never stops: after 210 seconds on one stage the index passes 7 and the original reads phase_secs[8..] ($009F onwards, the speed table) as the next durations. The C must read the following RAM bytes as the 6502 does (no out-of-bounds array access); the generated call (index 7, countdown running out) shows exactly that step.",
+   "reviewed": true,
+   "reviewed_by": "agent (Antigravity), delegated by the project owner on 2026-12-30; not checked by a person"
   }
  ]
 }
